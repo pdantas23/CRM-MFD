@@ -45,7 +45,8 @@ function Toggle({
   );
 }
 
-export function FiltrosPedido() {
+/** `ocultarSaldo` (entregador): sem o filtro "Contas sem dar baixa". */
+export function FiltrosPedido({ ocultarSaldo = false }: { ocultarSaldo?: boolean } = {}) {
   const { aplicar, getParam } = useFiltrosUrl();
 
   const semBaixa = getParam("saldo") === "sem_baixa"; // "sem_baixa" | null
@@ -71,12 +72,14 @@ export function FiltrosPedido() {
 
   return (
     <>
-      <Toggle
-        ligado={semBaixa}
-        onToggle={() => aplicar({ saldo: semBaixa ? undefined : "sem_baixa" })}
-      >
-        Contas sem dar baixa
-      </Toggle>
+      {!ocultarSaldo && (
+        <Toggle
+          ligado={semBaixa}
+          onToggle={() => aplicar({ saldo: semBaixa ? undefined : "sem_baixa" })}
+        >
+          Contas sem dar baixa
+        </Toggle>
+      )}
       <Toggle
         ligado={ocultarLegado}
         onToggle={() => aplicar({ legado: ocultarLegado ? "false" : undefined })}

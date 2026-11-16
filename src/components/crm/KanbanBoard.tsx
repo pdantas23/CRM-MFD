@@ -15,7 +15,8 @@ interface KanbanBoardProps<T> {
   itens: T[];
   getColunaId: (item: T) => number | null;
   getId: (item: T) => string | number;
-  getValor: (item: T) => number;
+  /** Valor do item para o total da coluna. Omitido → a coluna não mostra total. */
+  getValor?: (item: T) => number;
   /** Recebe a coluna EFETIVA do item (respeita override otimista do DnD), para
    *  o card refletir a nova situação imediatamente após arrastar. */
   renderCard: (item: T, colunaId: number) => ReactNode;
@@ -146,7 +147,7 @@ export function KanbanBoard<T>({
           );
           const todos = [...daColuna, ...extrasColuna];
 
-          const total = todos.reduce((acc, item) => acc + getValor(item), 0);
+          const total = getValor ? todos.reduce((acc, item) => acc + getValor(item), 0) : null;
           const offsetParaProxima = daColuna.length + (extras[coluna.id]?.length ?? 0);
 
           // Mostrar botão "Carregar mais" somente se:
@@ -210,7 +211,7 @@ export function KanbanBoard<T>({
                     )}
                   </span>
                 </div>
-                <p className="mt-1 text-xs text-gray-500">{formatBRL(total)}</p>
+                {total !== null && <p className="mt-1 text-xs text-gray-500">{formatBRL(total)}</p>}
               </div>
 
               <div className="flex-1 space-y-3 p-3">

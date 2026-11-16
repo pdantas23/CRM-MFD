@@ -8,6 +8,7 @@ import {
   type ModeloSituacoes,
 } from "@/lib/vhsys/situacoes-modelo";
 import type { PedidoKanban } from "@/lib/types/pedidos";
+import { ContaBadge, type ContaInfoMap } from "@/components/entregas/ContaBadge";
 
 interface PedidoCardProps {
   pedido: PedidoKanban;
@@ -15,6 +16,12 @@ interface PedidoCardProps {
   modelo: ModeloSituacoes;
   /** true (admin/superadmin): mostra o bloco de cadastrar/registrar entrega. */
   podeCadastrarEntrega?: boolean;
+  /** Mural multi-conta: mostra o selo da conta dona do pedido. */
+  contas?: ContaInfoMap;
+  /** Entregador: sem valor do pedido nem saldo — só situação. */
+  ocultarValores?: boolean;
+  /** Abre o modal de cadastro de entrega (sem sair da página). */
+  onCadastrarEntrega?: (pedido: PedidoKanban) => void;
 }
 
 export function hrefNovaEntrega(pedido: PedidoKanban): string {
@@ -23,6 +30,8 @@ export function hrefNovaEntrega(pedido: PedidoKanban): string {
     numero_orcamento: String(pedido.numero),
     pedido_id: pedido.id,
   });
+  // Mural multi-conta (entregador): a entrega nasce na conta DONA do pedido.
+  if (pedido.conta_id) params.set("conta", pedido.conta_id);
   if (pedido.cliente?.cnpj_cpf) params.set("cpf_cnpj", pedido.cliente.cnpj_cpf);
   if (pedido.cliente?.bairro) params.set("bairro", pedido.cliente.bairro);
   if (pedido.cliente?.endereco) {
@@ -32,7 +41,7 @@ export function hrefNovaEntrega(pedido: PedidoKanban): string {
   return `/entregas/nova?${params.toString()}`;
 }
 
-export function PedidoCard({ pedido, onClick, modelo, podeCadastrarEntrega = false }: PedidoCardProps) {
+export function PedidoCard({ pedido, onClick, modelo, podeCadastrarEntrega = false, contas, ocultarValores = false, onCadastrarEntrega }: PedidoCardProps) {
   const router = useRouter();
   const saldo = pedido.financeiro?.saldo ?? 0;
   const emEntrega = ehSegmentoEntrega(modelo, pedido.situacao_id);
@@ -46,7 +55,14 @@ export function PedidoCard({ pedido, onClick, modelo, podeCadastrarEntrega = fal
       className="cursor-pointer rounded-lg border border-gray-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md"
     >
       <div className="mb-1 flex items-start justify-between gap-2">
-        <p className="text-sm font-semibold text-gray-900">{pedido.nome_cliente}</p>
+        <div className="min-w-0">
+          {contas && pedido.conta_id && (
+            <div className="mb-1">
+              <ContaBadge contaId={pedido.conta_id} contas={contas} />
+            </div>
+          )}
+          <p className="text-sm font-semibold text-gray-900">{pedido.nome_cliente}</p>
+        </div>
         <span className="shrink-0 text-xs font-semibold text-gray-500">
           #{pedido.numero}
         </span>
@@ -57,9 +73,13 @@ export function PedidoCard({ pedido, onClick, modelo, podeCadastrarEntrega = fal
       )}
 
       <div className="mt-3 flex items-baseline justify-between">
-        <span className="text-sm font-bold text-gray-900">
-          {formatBRL(pedido.valor_total ?? 0)}
-        </span>
+        {ocultarValores ? (
+          <span />
+        ) : (
+          <span className="text-sm font-bold text-gray-900">
+            {formatBRL(pedido.valor_total ?? 0)}
+          </span>
+        )}
         {pedido.data_pedido && (
           <span className="text-xs text-gray-500">
             {formatarData(pedido.data_pedido)}
@@ -70,7 +90,7 @@ export function PedidoCard({ pedido, onClick, modelo, podeCadastrarEntrega = fal
       {/* Saldo em TODAS as colunas; >0 destacado.
           Alerta forte (vermelho) só quando é cobrança à vista na entrega;
           a prazo (boleto/faturado) fica em âmbar, sem implicar pagar na entrega. */}
-      {saldo > 0 ? (
+      {ocultarValores ? null : saldo > 0 ? (
         <p
           className={`mt-2 rounded-md px-2 py-1 text-xs font-semibold ${
             cobrarNaEntrega
@@ -138,7 +158,8 @@ export function PedidoCard({ pedido, onClick, modelo, podeCadastrarEntrega = fal
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              router.push(hrefNovaEntrega(pedido));
+              if (onCadastrarEntrega) onCadastrarEntrega(pedido);
+              else router.push(hrefNovaEntrega(pedido));
             }}
             className="mt-3 w-full rounded-md bg-primary-700 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-primary-800"
           >

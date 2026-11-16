@@ -6,7 +6,9 @@ import { ehSegmentoPagamento, type ModeloSituacoes } from "@/lib/vhsys/situacoes
 import { buscarMaisPedidos } from "@/lib/vhsys/acoes-pedidos";
 import { moverSituacaoPedido } from "@/lib/vhsys/acoes";
 import { KanbanBoard, type KanbanColuna } from "@/components/crm/KanbanBoard";
-import type { PedidoKanban, SituacaoRow } from "@/lib/types/pedidos";
+import { destinoReal } from "@/lib/pedidos/multiconta";
+import type { ContaInfoMap } from "@/components/entregas/ContaBadge";
+import type { PedidoKanban, SituacaoRow, TraducaoSituacoes } from "@/lib/types/pedidos";
 
 interface PedidosKanbanProps {
   situacoes: SituacaoRow[];
@@ -22,6 +24,14 @@ interface PedidosKanbanProps {
   restricaoPagamento?: boolean;
   /** true (admin/superadmin): mostra o bloco de entrega nos cards. */
   podeCadastrarEntrega?: boolean;
+  /** Mural multi-conta (entregador): canônico → id real por conta. */
+  traducaoSituacoes?: TraducaoSituacoes;
+  /** Mural multi-conta: selos de conta nos cards. */
+  contas?: ContaInfoMap;
+  /** Entregador: sem valores (total da coluna, valor e saldo do card). */
+  ocultarValores?: boolean;
+  /** Abre o modal de cadastro de entrega (sem sair da página). */
+  onCadastrarEntrega?: (pedido: PedidoKanban) => void;
 }
 
 // Colunas dinâmicas: nomes/ordem/IDs vêm das situações sincronizadas da conta
@@ -35,6 +45,10 @@ export function PedidosKanban({
   modelo,
   restricaoPagamento = false,
   podeCadastrarEntrega = false,
+  traducaoSituacoes,
+  contas,
+  ocultarValores = false,
+  onCadastrarEntrega,
 }: PedidosKanbanProps) {
   const router = useRouter();
   const porId = new Map(situacoes.map((s) => [s.id_vhsys, s]));
@@ -73,7 +87,7 @@ export function PedidosKanban({
       itens={pedidos}
       getColunaId={(p) => p.situacao_id}
       getId={(p) => p.id}
-      getValor={(p) => p.valor_total ?? 0}
+      getValor={ocultarValores ? undefined : (p) => p.valor_total ?? 0}
       // Usa a coluna EFETIVA (respeita o override otimista do DnD): ao soltar em
       // "pagamento aprovado", o card já reflete a nova situação e o botão
       // "Cadastrar Entrega" abre na hora, sem esperar o router.refresh().
@@ -83,6 +97,9 @@ export function PedidosKanban({
           onClick={onCardClick}
           modelo={modelo}
           podeCadastrarEntrega={podeCadastrarEntrega}
+          contas={contas}
+          ocultarValores={ocultarValores}
+          onCadastrarEntrega={onCadastrarEntrega}
         />
       )}
       atingiuLimitePorColuna={atingiuLimitePorSituacao}
@@ -108,7 +125,12 @@ export function PedidosKanban({
                   erro: "Aprovação de pagamento é responsabilidade do financeiro.",
                 };
               }
-              const res = await moverSituacaoPedido(pedido.id_vhsys, novaSituacaoId);
+              // Mural multi-conta: grava na conta DONA do pedido, com o id real.
+              const destino = destinoReal(pedido, novaSituacaoId, traducaoSituacoes);
+              if (destino.situacaoId === null) {
+                return { ok: false, erro: "Esta etapa não existe na conta deste pedido." };
+              }
+              const res = await moverSituacaoPedido(pedido.id_vhsys, destino.situacaoId, undefined, destino.contaId);
               // Reconcilia sempre que NÃO houve falha explícita (ok ou resposta
               // perdida): a escrita pode ter persistido mesmo sem resposta.
               if (!res || res.ok) router.refresh();

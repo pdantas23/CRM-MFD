@@ -14,6 +14,9 @@ interface SelectProps {
   placeholder?: string;
   className?: string;
   ariaLabel?: string;
+  /** Abre a lista para cima (ex.: no rodapé de um modal). */
+  abrirParaCima?: boolean;
+  disabled?: boolean;
 }
 
 export function Select({
@@ -23,6 +26,8 @@ export function Select({
   placeholder,
   className,
   ariaLabel,
+  abrirParaCima = false,
+  disabled = false,
 }: SelectProps) {
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(-1);
@@ -106,10 +111,11 @@ export function Select({
         ref={buttonRef}
         onClick={() => setOpen((o) => !o)}
         onKeyDown={onKey}
+        disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
-        className="input-base flex items-center justify-between gap-2 pr-2 text-left"
+        className="input-base flex items-center justify-between gap-2 pr-2 text-left disabled:cursor-wait"
       >
         <span className={`truncate ${selected ? "text-gray-900" : "text-gray-400"}`}>
           {selected?.label ?? placeholder ?? "Selecione..."}
@@ -135,7 +141,7 @@ export function Select({
         <ul
           ref={listRef}
           role="listbox"
-          className="absolute left-0 right-0 top-full z-20 mt-1 max-h-64 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg"
+          className={`absolute left-0 right-0 z-20 ${abrirParaCima ? "bottom-full mb-1" : "top-full mt-1"} max-h-64 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg`}
         >
           {options.map((option, i) => {
             const isSelected = option.value === value;

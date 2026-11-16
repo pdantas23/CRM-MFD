@@ -18,6 +18,8 @@ interface EntityTableProps<T> {
   emptyMessage?: string;
   /** Classe da divisória entre as linhas do corpo (default: divide-gray-100). */
   divideClassName?: string;
+  /** Linha opcional acima do cabeçalho da tabela (ex.: "93 pedidos"). */
+  cabecalho?: React.ReactNode;
 }
 
 export function EntityTable<T>({
@@ -27,9 +29,12 @@ export function EntityTable<T>({
   onRowClick,
   emptyMessage = "Nenhum item encontrado.",
   divideClassName = "divide-gray-100",
+  cabecalho,
 }: EntityTableProps<T>) {
   return (
-    <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
+    <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
+      {cabecalho && <div className="border-b border-gray-100 px-4 py-2.5">{cabecalho}</div>}
+      <div className="overflow-x-auto">
       <table className="min-w-full divide-y divide-gray-200 text-sm">
         <thead className="bg-gray-50 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
           <tr>
@@ -72,6 +77,7 @@ export function EntityTable<T>({
           )}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }

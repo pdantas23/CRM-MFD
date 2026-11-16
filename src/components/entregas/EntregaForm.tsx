@@ -40,12 +40,18 @@ export interface EntregaPrefill {
   /** Número do orçamento de origem, resolvido a partir do pedido (card → entrega).
    *  Quando presente, o form busca/vincula o orçamento automaticamente. */
   orcamento_numero?: number;
+  /** Conta dona do pedido (mural multi-conta do entregador). Omitido → conta ativa. */
+  conta_id?: string;
 }
 
 interface EntregaFormProps {
   entrega?: Entrega;
   mode: "create" | "edit";
   prefill?: EntregaPrefill;
+  /** Dentro de um modal: chamado após criar (no lugar de navegar para /entregas). */
+  onConcluido?: () => void;
+  /** Dentro de um modal: chamado no "Cancelar" (no lugar de voltar a página). */
+  onCancelar?: () => void;
 }
 
 const periodoOptions = [
@@ -92,7 +98,7 @@ function cpfCnpjDigits(value: string): number {
   return value.replace(/\D/g, "").length;
 }
 
-export function EntregaForm({ entrega, mode, prefill }: EntregaFormProps) {
+export function EntregaForm({ entrega, mode, prefill, onConcluido, onCancelar }: EntregaFormProps) {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const [isCanceling, startCancelTransition] = useTransition();
@@ -137,7 +143,7 @@ export function EntregaForm({ entrega, mode, prefill }: EntregaFormProps) {
   function carregarItensOrcamento(idVhsys: number) {
     setCarregandoItens(true);
     setItensOrc(null);
-    fetch(`/api/orcamento-itens/${idVhsys}`)
+    fetch(`/api/orcamento-itens/${idVhsys}${prefill?.conta_id ? `?conta=${encodeURIComponent(prefill.conta_id)}` : ""}`)
       .then((r) => r.json())
       .then((linhas: ItemApi[]) => {
         setItensOrc(
@@ -166,7 +172,7 @@ export function EntregaForm({ entrega, mode, prefill }: EntregaFormProps) {
     setOrcamentoVinc(null);
     setItensOrc(null);
     try {
-      const res = await buscarOrcamentoParaEntrega(numero);
+      const res = await buscarOrcamentoParaEntrega(numero, prefill?.conta_id);
       if (!res.ok) {
         setAvisoOrc({ tipo: "erro", msg: res.erro });
         return;
@@ -308,7 +314,8 @@ export function EntregaForm({ entrega, mode, prefill }: EntregaFormProps) {
             bairro: form.bairro,
             endereco: form.endereco,
           },
-          orcamentoVinc.numero
+          orcamentoVinc.numero,
+          prefill?.conta_id
         );
 
         if (!res.ok) {
@@ -325,6 +332,11 @@ export function EntregaForm({ entrega, mode, prefill }: EntregaFormProps) {
             .eq("id", res.entregaId);
         }
 
+        if (onConcluido) {
+          router.refresh();
+          onConcluido();
+          return;
+        }
         router.push("/entregas");
         router.refresh();
       } else if (mode === "edit" && entrega) {
@@ -755,7 +767,7 @@ export function EntregaForm({ entrega, mode, prefill }: EntregaFormProps) {
         </button>
         <button
           type="button"
-          onClick={() => startCancelTransition(() => { router.back(); })}
+          onClick={() => (onCancelar ? onCancelar() : startCancelTransition(() => { router.back(); }))}
           disabled={loading || isCanceling}
           className="btn-secondary inline-flex w-full items-center justify-center gap-2 disabled:opacity-60"
         >

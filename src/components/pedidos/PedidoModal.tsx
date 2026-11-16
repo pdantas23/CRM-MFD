@@ -11,8 +11,12 @@ import {
 } from "@/lib/vhsys/situacoes-modelo";
 import { moverSituacaoPedido } from "@/lib/vhsys/acoes";
 import { hrefNovaEntrega } from "./PedidoCard";
+import { BadgeSituacao } from "./BadgeSituacao";
+import { Modal } from "@/components/ui/Modal";
+import { Select } from "@/components/ui/Select";
 import { ComprovantesEntrega } from "./ComprovantesEntrega";
-import type { PedidoKanban, SituacaoRow } from "@/lib/types/pedidos";
+import { destinoReal } from "@/lib/pedidos/multiconta";
+import type { PedidoKanban, SituacaoRow, TraducaoSituacoes } from "@/lib/types/pedidos";
 
 interface PedidoModalProps {
   pedido: PedidoKanban;
@@ -25,9 +29,15 @@ interface PedidoModalProps {
   restricaoPagamento?: boolean;
   /** true (admin/superadmin): mostra o botão de cadastrar entrega. */
   podeCadastrarEntrega?: boolean;
+  /** Mural multi-conta (entregador): canônico → id real por conta. */
+  traducaoSituacoes?: TraducaoSituacoes;
+  /** Entregador: sem o bloco financeiro (total, recebido, saldo, parcelas). */
+  ocultarValores?: boolean;
+  /** Abre o modal de cadastro de entrega (sem sair da página). */
+  onCadastrarEntrega?: (pedido: PedidoKanban) => void;
 }
 
-export function PedidoModal({ pedido, situacoes, onClose, podeEscrever, modelo, restricaoPagamento, podeCadastrarEntrega }: PedidoModalProps) {
+export function PedidoModal({ pedido, situacoes, onClose, podeEscrever, modelo, restricaoPagamento, podeCadastrarEntrega, traducaoSituacoes, ocultarValores = false, onCadastrarEntrega }: PedidoModalProps) {
   const router = useRouter();
   const situacao = situacoes.find((s) => s.id_vhsys === pedido.situacao_id);
   const fin = pedido.financeiro;
@@ -78,7 +88,14 @@ export function PedidoModal({ pedido, situacoes, onClose, podeEscrever, modelo, 
     setErroMover(null);
     setSituacaoPendente(novaSituacaoId);
     startTransition(async () => {
-      const resultado = await moverSituacaoPedido(pedido.id_vhsys, novaSituacaoId);
+      // Mural multi-conta: grava na conta DONA do pedido, com o id real.
+      const destino = destinoReal(pedido, novaSituacaoId, traducaoSituacoes);
+      if (destino.situacaoId === null) {
+        setSituacaoPendente(null);
+        setErroMover("Esta etapa não existe na conta deste pedido.");
+        return;
+      }
+      const resultado = await moverSituacaoPedido(pedido.id_vhsys, destino.situacaoId, undefined, destino.contaId);
       setSituacaoPendente(null);
       // resultado undefined = sessão expirada (POST redirecionado p/ /login).
       if (!resultado?.ok) {
@@ -93,58 +110,63 @@ export function PedidoModal({ pedido, situacoes, onClose, podeEscrever, modelo, 
     });
   }
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      onClick={onClose}
-    >
-      <div
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg bg-white shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-start justify-between border-b border-gray-200 px-6 py-4">
-          <div>
-            <h2 className="text-lg font-bold text-gray-900">Pedido #{pedido.numero}</h2>
-            <p className="text-sm text-gray-500">{pedido.nome_cliente}</p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar"
-            className="rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
-          >
-            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
+  // Fechar = X / Esc / fora.
+  const podeMover = Boolean(podeEscrever) && !entregue && opcoesDestino.length > 0;
+  const blocoEntrega = podeCadastrarEntrega
+    ? pedido.entregaRegistrada ? (
+        <span className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-green-200 bg-green-50 px-4 py-2 text-sm font-medium text-green-700">
+          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+          </svg>
+          Entrega registrada
+        </span>
+      ) : entregaHabilitada(modelo, pedido.situacao_id) ? (
+        <button
+          type="button"
+          onClick={() => (onCadastrarEntrega ? onCadastrarEntrega(pedido) : router.push(hrefNovaEntrega(pedido)))}
+          className="btn-primary"
+        >
+          Cadastrar Entrega
+        </button>
+      ) : null
+    : null;
 
-        <div className="space-y-5 px-6 py-5">
-          <div className="grid grid-cols-2 gap-4 text-sm">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-gray-400">Situação</p>
-              <p className="font-medium text-gray-900">
-                {situacao?.nome ?? pedido.status_base ?? "—"}
-                {pedido.origem_situacao === "legado" && (
-                  <span className="ml-1 text-xs text-gray-400">(derivada)</span>
-                )}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs uppercase tracking-wider text-gray-400">Data</p>
-              <p className="font-medium text-gray-900">
-                {pedido.data_pedido ? formatarData(pedido.data_pedido) : "—"}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs uppercase tracking-wider text-gray-400">Vendedor</p>
-              <p className="font-medium text-gray-900">{pedido.vendedor_nome ?? "—"}</p>
-            </div>
-            <div>
-              <p className="text-xs uppercase tracking-wider text-gray-400">Referência</p>
-              <p className="font-medium text-gray-900">{pedido.referencia || "—"}</p>
-            </div>
+  // Rodapé só com a entrega, pequeno e à direita.
+  const rodape = blocoEntrega ? <div className="flex justify-end">{blocoEntrega}</div> : undefined;
+
+  const nomeSituacao = situacao?.nome ?? pedido.status_base ?? "—";
+
+  return (
+    <Modal
+      titulo={`Pedido #${pedido.numero}`}
+      subtitulo={pedido.nome_cliente}
+      onClose={onClose}
+      tamanho="md"
+      rodape={rodape}
+      centralizado
+    >
+      <div className="space-y-5">
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+          <div>
+            <dt className="text-xs uppercase tracking-wider text-gray-400">Situação</dt>
+            <dd className="mt-1">
+              <BadgeSituacao nome={nomeSituacao} />
+              {pedido.origem_situacao === "legado" && (
+                <span className="ml-1 text-xs text-gray-400">(derivada)</span>
+              )}
+            </dd>
           </div>
+          <div>
+            <dt className="text-xs uppercase tracking-wider text-gray-400">Data</dt>
+            <dd className="mt-1 font-medium text-gray-900">
+              {pedido.data_pedido ? formatarData(pedido.data_pedido) : "—"}
+            </dd>
+          </div>
+          <div className="col-span-2">
+            <dt className="text-xs uppercase tracking-wider text-gray-400">Vendedor</dt>
+            <dd className="mt-1 font-medium text-gray-900">{pedido.vendedor_nome ?? "—"}</dd>
+          </div>
+        </dl>
 
           {/* Pedido entregue: comprovante de que o cliente recebeu */}
           {entregue && (
@@ -163,6 +185,7 @@ export function PedidoModal({ pedido, situacoes, onClose, podeEscrever, modelo, 
           )}
 
           {/* Financeiro — display-only (Contas a Receber); o gate usa só a situação */}
+          {!ocultarValores && (
           <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
             <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-gray-500">
               Financeiro
@@ -230,6 +253,7 @@ export function PedidoModal({ pedido, situacoes, onClose, podeEscrever, modelo, 
               </p>
             )}
           </div>
+          )}
 
           {pedido.obs && (
             <div>
@@ -238,72 +262,26 @@ export function PedidoModal({ pedido, situacoes, onClose, podeEscrever, modelo, 
             </div>
           )}
 
-          {/* Pedido entregue: situação final, sem mover */}
-          {podeEscrever && entregue && !movidoEntregue && (
-            <p className="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-xs text-gray-500">
-              Pedido entregue — situação final. Não é possível mover.
-            </p>
-          )}
-
-          {/* Painel de mover situação — admin ou vendedor, sem drag-and-drop */}
-          {podeEscrever && !entregue && opcoesDestino.length > 0 && (
-            <div className="rounded-lg border border-primary-100 bg-primary-50 p-4">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-primary-700">
-                Mover situação
-              </p>
-              {erroMover && (
-                <p className="mb-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-                  {erroMover}
-                </p>
-              )}
-              <div className="flex flex-wrap gap-2">
-                {opcoesDestino.map((s) => {
-                  const esteEstaPendente = situacaoPendente === s.id_vhsys;
-                  const algumPendente = situacaoPendente !== null;
-                  return (
-                    <button
-                      key={s.id_vhsys}
-                      type="button"
-                      disabled={algumPendente}
-                      onClick={() => handleMoverSituacao(s.id_vhsys)}
-                      className="rounded-md border border-primary-200 bg-white px-3 py-1.5 text-xs font-medium text-primary-800 transition-colors hover:bg-primary-100 disabled:opacity-50"
-                    >
-                      {esteEstaPendente ? "Movendo..." : `-> ${s.nome}`}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-
-        <div className="flex gap-3 border-t border-gray-200 px-6 py-4">
-          {/* Bloco de entrega só para quem cadastra (admin/superadmin). */}
-          {podeCadastrarEntrega &&
-            (pedido.entregaRegistrada ? (
-              <span className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm font-medium text-green-700">
-                Entrega registrada
-              </span>
-            ) : entregaHabilitada(modelo, pedido.situacao_id) ? (
-              <button
-                type="button"
-                onClick={() => router.push(hrefNovaEntrega(pedido))}
-                className="btn-primary flex-1"
-              >
-                Cadastrar Entrega
-              </button>
-            ) : (
-              <span className="inline-flex flex-1 items-center justify-center rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-500">
-                {pedido.situacao_id === modelo.entregueId
-                  ? "Entrega bloqueada — pedido já entregue"
-                  : "Entrega disponível apenas em separação ou entrega parcial"}
-              </span>
-            ))}
-          <button type="button" onClick={onClose} className="btn-secondary">
-            Fechar
-          </button>
-        </div>
+        {/* Mover situação: último bloco do corpo; a lista abre para cima, sobre o
+            conteúdo acima (assim não é cortada pela área que rola). */}
+        {podeMover && (
+          <div>
+            <p className="mb-1 text-xs uppercase tracking-wider text-gray-400">Mover situação</p>
+            <Select
+              ariaLabel="Mover situação"
+              placeholder={situacaoPendente !== null ? "Movendo…" : "Escolha a nova situação"}
+              value=""
+              options={opcoesDestino.map((s) => ({ value: String(s.id_vhsys), label: s.nome }))}
+              onChange={(v) => handleMoverSituacao(Number(v))}
+              abrirParaCima
+              disabled={situacaoPendente !== null}
+            />
+            {erroMover && (
+              <p className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{erroMover}</p>
+            )}
+          </div>
+        )}
       </div>
-    </div>
+    </Modal>
   );
 }

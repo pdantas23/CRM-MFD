@@ -17,6 +17,8 @@ export interface Metrica {
   label: string;
   valor: string;
   destaque?: boolean;
+  /** Valor numérico bruto (só onde somar faz sentido — ex.: juntar contas). */
+  num?: number;
 }
 
 /** Escopo de RLS por aplicação resolvido pela página. */
@@ -367,12 +369,19 @@ function montarMetricasPedidos(
   saldo: number
 ): Metrica[] {
   return [
-    { label: "Pedidos", valor: String(n) },
-    { label: "Valor total", valor: formatBRL(soma) },
+    { label: "Pedidos", valor: String(n), num: n },
+    { label: "Valor total", valor: formatBRL(soma), num: soma },
     { label: "Ticket médio", valor: formatBRL(ticket(soma, n)) },
-    { label: "Recebido", valor: formatBRL(recebido) },
-    { label: "Saldo a receber", valor: formatBRL(saldo), destaque: true },
+    { label: "Recebido", valor: formatBRL(recebido), num: recebido },
+    { label: "Saldo a receber", valor: formatBRL(saldo), destaque: true, num: saldo },
   ];
+}
+
+/** Soma as métricas de pedidos de várias contas (mural multi-conta). */
+export function somarMetricasPedidos(listas: Metrica[][]): Metrica[] {
+  const total = (label: string) =>
+    listas.reduce((acc, l) => acc + (l.find((m) => m.label === label)?.num ?? 0), 0);
+  return montarMetricasPedidos(total("Pedidos"), total("Valor total"), total("Recebido"), total("Saldo a receber"));
 }
 
 /**

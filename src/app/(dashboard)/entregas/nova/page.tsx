@@ -4,6 +4,8 @@ import { getSessaoComProfile } from "@/lib/auth/sessao";
 import { EntregaForm, type EntregaPrefill } from "@/components/entregas/EntregaForm";
 import { podeOperarEntregas } from "@/lib/auth/roles";
 import { getContaAtiva } from "@/lib/accounts/contexto";
+import { getContaComTokensPorId } from "@/lib/accounts/repo";
+import { resolverVinculoPedido } from "@/lib/entregas/vinculo-pedido";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -33,40 +35,17 @@ export default async function NovaEntregaPage({
 
   // Pré-preenchimento opcional vindo da aba Pedidos (query params)
   const pedidoUuid = paramUuid(searchParams?.pedido_id);
+  // Conta dona do pedido (mural multi-conta do entregador). Só vale se existir e
+  // estiver ativa; senão segue a conta ativa.
+  const contaParam = paramUuid(searchParams?.conta);
+  const contaPedido = contaParam ? await getContaComTokensPorId(contaParam) : null;
+  const contaPedidoId = contaPedido?.account.ativo ? contaPedido.account.id : undefined;
 
-  // A partir do pedido: id_vhsys (para a API) e o ORÇAMENTO de origem, resolvido
-  // pela referência que o VHSYS grava no pedido (referencia "ORC-{id}" ou a obs
-  // "Referência: Orçamento #N"). Assim a entrega criada via card já nasce com o
-  // orçamento vinculado.
-  let pedidoIdVhsys: number | undefined;
-  let orcamentoNumero: number | undefined;
-  if (pedidoUuid) {
-    const { data: pedidoRow } = await supabase
-      .from("vhsys_pedidos")
-      .select("id_vhsys, obs, referencia")
-      .eq("id", pedidoUuid)
-      .single();
-    const ped = pedidoRow as
-      | { id_vhsys: number; obs: string | null; referencia: string | null }
-      | null;
-    pedidoIdVhsys = ped?.id_vhsys;
-
-    const refMatch = ped?.referencia?.match(/^ORC-(\d+)$/i);
-    const obsMatch = ped?.obs?.match(/or[çc]amento\s*#\s*(\d+)/i);
-    if (refMatch) {
-      // referencia guarda o id_vhsys do orçamento → buscar o número.
-      const conta = await getContaAtiva();
-      const { data: orcRow } = await supabase
-        .from("vhsys_orcamentos")
-        .select("numero")
-        .eq("conta_id", conta.id)
-        .eq("id_vhsys", Number(refMatch[1]))
-        .maybeSingle();
-      orcamentoNumero = (orcRow as { numero: number } | null)?.numero;
-    } else if (obsMatch) {
-      orcamentoNumero = Number(obsMatch[1]);
-    }
-  }
+  // A partir do pedido: id_vhsys (para a API) e o ORÇAMENTO de origem, para a
+  // entrega criada via card já nascer com o orçamento vinculado.
+  const { pedidoIdVhsys, orcamentoNumero } = pedidoUuid
+    ? await resolverVinculoPedido(supabase, pedidoUuid, contaPedidoId ?? (await getContaAtiva()).id)
+    : { pedidoIdVhsys: undefined, orcamentoNumero: undefined };
 
   const prefill: EntregaPrefill = {
     nome_cliente: paramString(searchParams?.nome_cliente),
@@ -77,6 +56,7 @@ export default async function NovaEntregaPage({
     pedido_id: pedidoUuid,
     pedido_id_vhsys: pedidoIdVhsys,
     orcamento_numero: orcamentoNumero,
+    conta_id: contaPedidoId,
   };
 
   return (

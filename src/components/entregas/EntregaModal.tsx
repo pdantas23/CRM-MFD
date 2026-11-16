@@ -335,10 +335,10 @@ export function EntregaModal({ entrega, isAdmin, onClose, onChanged, contas, mos
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-50 flex animate-overlay-in items-center justify-center bg-black/50 p-4"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-xl bg-white shadow-xl">
+      <div className="flex max-h-[90vh] w-full max-w-2xl animate-modal-in flex-col rounded-xl bg-white shadow-xl">
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b px-6 py-4">
           <div className="min-w-0">

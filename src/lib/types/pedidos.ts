@@ -91,4 +91,13 @@ export interface PedidoKanban extends PedidoRow {
   parcelas: ParcelaPedido[];
   /** Pedido entregue com comprovante de recebimento anexado. */
   comprovanteEntrega?: boolean;
+  /**
+   * Mural multi-conta (entregador): conta DONA do pedido. Quando presente,
+   * `situacao_id` é o id CANÔNICO (da conta ativa) para agrupar as colunas, e as
+   * escritas traduzem para o id real da conta (ver `traducaoSituacoes`).
+   */
+  conta_id?: string;
 }
+
+/** contaId → (id canônico da situação → id real naquela conta). */
+export type TraducaoSituacoes = Record<string, Record<number, number>>;

@@ -64,32 +64,8 @@ export default async function EntregasPage({
   // admin, superadmin e entregador. Financeiro e vendedor: semanal só leitura.
   const isAdmin = podeOperarEntregas(role);
 
-  // Garante que há uma conta selecionada (redireciona para /selecionar-conta se
-  // não). O MURAL é compartilhado entre contas, então a conta ativa não recorta
-  // mais a leitura das entregas — só o cadastro (em /entregas/nova) usa-a.
-  await getContaAtiva();
-
-  // Mural compartilhado: metadados de todas as contas para os selos e o filtro.
-  const contas = await listarContasAtivas();
-  const contasMap: ContaInfoMap = Object.fromEntries(
-    contas.map((c) => [c.id, { slug: c.slug, nome: c.nomeEmpresa, cor: c.themeColor }])
-  );
-  const mostrarConta = contas.length > 1;
-  const contasOpcoes = contas.map((c) => ({ slug: c.slug, label: c.nomeEmpresa ?? c.slug }));
-
   const today = getTodayISO();
   const filtros = parseFiltros(searchParams, "entregas");
-
-  // Filtro opcional "Conta" (admin): slug → conta_id. Slug inexistente ou
-  // ausente → null = todas as contas.
-  const contaFiltroId = filtros.contaSlug
-    ? contas.find((c) => c.slug === filtros.contaSlug)?.id ?? null
-    : null;
-
-  // Client de serviço: ignora o recorte de RLS por vendedor para a visão de
-  // hoje e a semana (mostra TODAS as entregas). A tabela completa do admin,
-  // mais abaixo, segue escopada por RLS via `supabase`.
-  const admin = createAdminClient();
 
   // ── Tabela semanal (vendedor e admin) ────────────────────────────────────
   // Segunda da semana: usa o param `inicio` (YYYY-MM-DD válido) ou a segunda da
@@ -102,18 +78,42 @@ export default async function EntregasPage({
       : segundaDaSemana(today);
   const sabadoSemana = somarDiasCivil(inicioSemana, 5);
 
-  let entregasSemana: Entrega[] = [];
-  {
-    const { data: semanaData } = await admin
+  // Client de serviço: ignora o recorte de RLS por vendedor para a visão de
+  // hoje e a semana (mostra TODAS as entregas). A tabela completa do admin,
+  // mais abaixo, segue escopada por RLS via `supabase`.
+  const admin = createAdminClient();
+
+  // Consultas independentes em PARALELO (antes eram em fila, ~300 ms cada):
+  // - getContaAtiva: garante conta selecionada (redireciona para
+  //   /selecionar-conta se não). O MURAL é compartilhado entre contas, então a
+  //   conta ativa não recorta a leitura das entregas — só o cadastro usa-a;
+  // - contas ativas: metadados de todas as contas para os selos e o filtro;
+  // - entregas da semana.
+  const [, contas, { data: semanaData }] = await Promise.all([
+    getContaAtiva(),
+    listarContasAtivas(),
+    admin
       .from("entregas")
       .select("*")
       .gte("data", inicioSemana)
       .lte("data", sabadoSemana)
       .order("data", { ascending: true })
       .order("ordem", { ascending: true, nullsFirst: false })
-      .order("created_at", { ascending: true });
-    entregasSemana = (semanaData ?? []) as Entrega[];
-  }
+      .order("created_at", { ascending: true }),
+  ]);
+  const entregasSemana = (semanaData ?? []) as Entrega[];
+
+  const contasMap: ContaInfoMap = Object.fromEntries(
+    contas.map((c) => [c.id, { slug: c.slug, nome: c.nomeEmpresa, cor: c.themeColor }])
+  );
+  const mostrarConta = contas.length > 1;
+  const contasOpcoes = contas.map((c) => ({ slug: c.slug, label: c.nomeEmpresa ?? c.slug }));
+
+  // Filtro opcional "Conta" (admin): slug → conta_id. Slug inexistente ou
+  // ausente → null = todas as contas.
+  const contaFiltroId = filtros.contaSlug
+    ? contas.find((c) => c.slug === filtros.contaSlug)?.id ?? null
+    : null;
 
   // ── Tabela completa, filtros e métricas (apenas admin) ───────────────────
   let listaAdmin: Entrega[] = [];

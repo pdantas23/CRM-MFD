@@ -13,6 +13,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { cacheInvalidate } from "@/lib/crm/cache";
 import { podeOperarEntregas } from "@/lib/auth/roles";
 import { getContaAtiva } from "@/lib/accounts/contexto";
+import { getContaComTokensPorId } from "@/lib/accounts/repo";
 import { moverSituacaoPedido } from "@/lib/vhsys/acoes";
 import {
   construirModeloSituacoes,
@@ -54,6 +55,20 @@ async function exigirAdmin() {
   return { supabase, userId: user.id, erro: null };
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Conta onde o orçamento/pedido vive: a informada (pedido de outra conta no
+ * mural do entregador) ou, sem ela, a conta ativa. As leituras seguem pelo
+ * client do usuário (RLS), então um usuário preso a uma conta não lê as outras.
+ */
+async function contaDoOrcamento(contaIdOverride?: string): Promise<{ id: string } | null> {
+  if (!contaIdOverride) return getContaAtiva();
+  if (!UUID_RE.test(contaIdOverride)) return null;
+  const res = await getContaComTokensPorId(contaIdOverride);
+  return res && res.account.ativo ? { id: res.account.id } : null;
+}
+
 type OrcamentoRowMin = {
   id: string;
   id_vhsys: number;
@@ -65,7 +80,9 @@ type OrcamentoRowMin = {
 
 /** Busca o orçamento pelo número + dados do cliente. */
 export async function buscarOrcamentoParaEntrega(
-  numeroOrcamento: number
+  numeroOrcamento: number,
+  /** Conta dona do pedido (mural multi-conta). Omitido → conta ativa. */
+  contaIdOverride?: string
 ): Promise<ResultadoBusca> {
   if (!Number.isInteger(numeroOrcamento) || numeroOrcamento <= 0) {
     return { ok: false, erro: "Número de orçamento inválido." };
@@ -74,7 +91,8 @@ export async function buscarOrcamentoParaEntrega(
   const { supabase, erro } = await exigirAdmin();
   if (erro) return { ok: false, erro };
 
-  const conta = await getContaAtiva();
+  const conta = await contaDoOrcamento(contaIdOverride);
+  if (!conta) return { ok: false, erro: "Conta do pedido não encontrada." };
 
   const { data: orcData } = await supabase
     .from("vhsys_orcamentos")
@@ -146,12 +164,15 @@ type ResultadoCriar =
  */
 export async function criarEntregaDeOrcamento(
   dados: DadosEntrega,
-  numeroOrcamento: number
+  numeroOrcamento: number,
+  /** Conta dona do pedido (mural multi-conta). Omitido → conta ativa. */
+  contaIdOverride?: string
 ): Promise<ResultadoCriar> {
   const { supabase, userId, erro } = await exigirAdmin();
   if (erro) return { ok: false, erro };
 
-  const conta = await getContaAtiva();
+  const conta = await contaDoOrcamento(contaIdOverride);
+  if (!conta) return { ok: false, erro: "Conta do pedido não encontrada." };
 
   const { data: orcData } = await supabase
     .from("vhsys_orcamentos")

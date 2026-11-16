@@ -10,6 +10,7 @@ import { useFiltrosUrl } from "./FiltrosUrlProvider";
 import { MultiSelectFiltro } from "./MultiSelectFiltro";
 import { PeriodoDropdown } from "./PeriodoDropdown";
 import { DropdownFiltro, type OpcaoFiltro } from "@/components/ui/DropdownFiltro";
+import { Modal } from "@/components/ui/Modal";
 import type { FiltrosCrm, PeriodoPreset } from "@/lib/crm/filtros";
 
 const PRESETS_VALIDOS: PeriodoPreset[] = ["hoje", "7d", "30d", "90d", "ano", "tudo"];
@@ -44,6 +45,11 @@ interface EntityToolbarProps {
   acaoPrimaria?: React.ReactNode;
   /** Slot do filtro específico da entidade (linha 2, à esquerda). */
   filtroEspecifico?: React.ReactNode;
+  /**
+   * Busca + botão de filtros + ação numa linha só (celular e desktop); os filtros abrem
+   * num modal. Use quando a ação primária for um botão compacto.
+   */
+  filtrosEmModal?: boolean;
 }
 
 export function EntityToolbar({
@@ -55,6 +61,7 @@ export function EntityToolbar({
   placeholderBusca = "Buscar por cliente, nº ou vendedor…",
   acaoPrimaria,
   filtroEspecifico,
+  filtrosEmModal = false,
 }: EntityToolbarProps) {
   const { aplicar, limpar, getParam } = useFiltrosUrl();
 
@@ -159,28 +166,105 @@ export function EntityToolbar({
     ]);
   }
 
+  // Controles de filtro (inline no desktop, ou dentro do modal).
+  const controles = (
+    <>
+      <MultiSelectFiltro
+        label="Situação"
+        opcoes={opcoesSituacao}
+        selecionados={situacoesAtivas}
+        onChange={setSituacoes}
+      />
+
+      {mostrarVendedor && (
+        <DropdownFiltro
+          label="Vendedor"
+          opcoes={opcoesVendedor}
+          valorAtual={vendedorAtual}
+          onChange={(v) => aplicar({ vendedor: v })}
+        />
+      )}
+
+      <PeriodoDropdown
+        preset={presetOtimista}
+        dataDe={dataDeOtimista}
+        dataAte={dataAteOtimista}
+        onPreset={setPreset}
+        onCustom={setCustom}
+      />
+
+      {filtroEspecifico}
+    </>
+  );
+
+  const campoBusca = (
+    <div className="relative flex-1">
+      <svg
+        className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"
+        fill="none"
+        viewBox="0 0 24 24"
+        stroke="currentColor"
+      >
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z" />
+      </svg>
+      <input
+        type="text"
+        value={termo}
+        onChange={(e) => onDigitar(e.target.value)}
+        placeholder={placeholderBusca}
+        maxLength={100}
+        className="input-base pl-9"
+      />
+    </div>
+  );
+
+  // ── Variante: busca + Filtros (modal) + ação, numa linha ──
+  if (filtrosEmModal) {
+    return (
+      <div className="mb-4 rounded-lg border border-gray-200 bg-white p-3 shadow-sm">
+        <div className="flex w-full items-center gap-2">
+          {campoBusca}
+          <button
+            type="button"
+            onClick={() => setFiltrosAbertos(true)}
+            aria-haspopup="dialog"
+            aria-label="Filtros"
+            title="Filtros"
+            className="relative inline-flex h-10 w-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 sm:w-auto sm:px-4"
+          >
+            <svg className="h-5 w-5 text-gray-500 sm:h-4 sm:w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+            </svg>
+            <span className="hidden sm:inline">Filtros</span>
+            {algumFiltroAtivo && (
+              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-primary-600 ring-2 ring-white sm:static sm:ring-0" />
+            )}
+          </button>
+          {acaoPrimaria && <div className="shrink-0">{acaoPrimaria}</div>}
+        </div>
+
+        {filtrosAbertos && (
+          <Modal titulo="Filtros" onClose={() => setFiltrosAbertos(false)} tamanho="sm" semRolagem centralizado>
+            <div className="flex flex-col gap-3 [&>*]:w-full [&>div>button]:w-full">{controles}</div>
+            <div className="mt-5 flex items-center justify-between gap-3">
+              <button type="button" onClick={limparTudo} className="text-sm font-medium text-gray-500 hover:text-gray-700">
+                Limpar filtros
+              </button>
+              <button type="button" onClick={() => setFiltrosAbertos(false)} className="btn-primary">
+                Ver resultados
+              </button>
+            </div>
+          </Modal>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="mb-4 rounded-lg border border-gray-200 bg-white p-3 shadow-sm">
       {/* Linha 1: busca full-width + ação primária */}
       <div className="flex w-full flex-col items-stretch gap-2 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
-          <svg
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z" />
-          </svg>
-          <input
-            type="text"
-            value={termo}
-            onChange={(e) => onDigitar(e.target.value)}
-            placeholder={placeholderBusca}
-            maxLength={100}
-            className="input-base pl-9"
-          />
-        </div>
+        {campoBusca}
         {acaoPrimaria && <div className="shrink-0">{acaoPrimaria}</div>}
       </div>
 
@@ -211,31 +295,7 @@ export function EntityToolbar({
           filtrosAbertos ? "flex" : "hidden"
         } mt-2 flex-col gap-2 [&>*]:w-full [&>div>button]:w-full sm:flex sm:flex-row sm:flex-wrap sm:items-center sm:[&>*]:w-auto sm:[&>div>button]:w-auto`}
       >
-        <MultiSelectFiltro
-          label="Situação"
-          opcoes={opcoesSituacao}
-          selecionados={situacoesAtivas}
-          onChange={setSituacoes}
-        />
-
-        {mostrarVendedor && (
-          <DropdownFiltro
-            label="Vendedor"
-            opcoes={opcoesVendedor}
-            valorAtual={vendedorAtual}
-            onChange={(v) => aplicar({ vendedor: v })}
-          />
-        )}
-
-        <PeriodoDropdown
-          preset={presetOtimista}
-          dataDe={dataDeOtimista}
-          dataAte={dataAteOtimista}
-          onPreset={setPreset}
-          onCustom={setCustom}
-        />
-
-        {filtroEspecifico}
+        {controles}
 
         <button
           type="button"
