@@ -3,7 +3,7 @@
 // ~45s e ao focar a janela; abre um painel com a lista (quem, o quê, há quanto
 // tempo). Abrir zera o badge (marca como vistas para o usuário).
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   listarNotificacoes,
@@ -54,12 +54,23 @@ export function NotificacoesBell({
   const [itens, setItens] = useState<NotificacaoItem[]>(demo?.itens ?? []);
   const [naoLidas, setNaoLidas] = useState(demo?.naoLidas ?? 0);
   const [aberto, setAberto] = useState(Boolean(demo));
+  // Corrida corrigida: uma busca (polling/foco) que começou ANTES de o usuário
+  // abrir o sino terminava depois e recolocava o número antigo no badge — daí
+  // "precisar abrir e fechar de novo". `geracao` muda a cada vez que o sino é
+  // aberto; respostas de buscas mais antigas (ou com o painel aberto) não mexem
+  // no badge.
+  const geracao = useRef(0);
+  const abertoRef = useRef(aberto);
+  abertoRef.current = aberto;
 
   const carregar = useCallback(async () => {
+    const minhaGeracao = geracao.current;
     try {
       const res = await listarNotificacoes();
       setItens(res.itens);
-      setNaoLidas(res.naoLidas);
+      if (geracao.current === minhaGeracao && !abertoRef.current) {
+        setNaoLidas(res.naoLidas);
+      }
     } catch {
       /* silencioso — polling tenta de novo */
     }
@@ -81,6 +92,7 @@ export function NotificacoesBell({
     const abrindo = !aberto;
     setAberto(abrindo);
     if (demo) return; // preview: não chama server actions
+    if (abrindo) geracao.current += 1;
     if (abrindo && naoLidas > 0) {
       setNaoLidas(0);
       try {
