@@ -8,6 +8,10 @@ import { Spinner } from "@/components/ui/Spinner";
 import { ehSuperadmin } from "@/lib/auth/roles";
 import type { Profile, Role } from "@/lib/types/database";
 import { SeletorConta, type ContaOpcao } from "@/components/layout/SeletorConta";
+import { MenuMobile } from "@/components/layout/MenuMobile";
+import { SidebarToggle } from "@/components/layout/SidebarToggle";
+import { SHELL_ID, SIDEBAR_ID } from "@/components/layout/sidebar-cookie";
+import styles from "@/components/layout/sidebar.module.css";
 
 interface SidebarProps {
   profile: Profile;
@@ -17,6 +21,8 @@ interface SidebarProps {
   contas: ContaOpcao[];
   /** Slug da conta atualmente ativa. */
   slugAtivo: string;
+  /** Barra recolhida (cookie lido no servidor). */
+  initialCollapsed: boolean;
 }
 
 interface NavItem {
@@ -25,21 +31,14 @@ interface NavItem {
   icon: React.ReactNode;
   /** Se definido, item visível apenas para estes roles. */
   roles?: Role[];
+  /** Seção da barra; sem seção = item fixo no pé (Configurações). */
+  secao?: string;
 }
 
 const navItems: NavItem[] = [
   {
-    href: "/",
-    label: "Dashboard",
-    roles: ["admin"],
-    icon: (
-      <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
-      </svg>
-    ),
-  },
-  {
     href: "/entregas",
+    secao: "Operação",
     label: "Entregas",
     // Financeiro tem acesso de LEITURA (não opera). Superadmin entra via "admin".
     roles: ["admin", "vendedor", "entregador", "financeiro"],
@@ -51,6 +50,7 @@ const navItems: NavItem[] = [
   },
   {
     href: "/pedidos",
+    secao: "Operação",
     label: "Pedidos",
     roles: ["admin", "vendedor", "financeiro", "entregador"],
     icon: (
@@ -61,6 +61,7 @@ const navItems: NavItem[] = [
   },
   {
     href: "/orcamentos",
+    secao: "Comercial",
     label: "Orçamentos",
     // Financeiro tem acesso de LEITURA (não emite/move).
     roles: ["admin", "vendedor", "financeiro"],
@@ -72,6 +73,7 @@ const navItems: NavItem[] = [
   },
   {
     href: "/fornecedores",
+    secao: "Cadastros",
     label: "Fornecedores",
     // Superadmin entra via "admin" (lógica de filtro abaixo).
     roles: ["admin"],
@@ -83,6 +85,7 @@ const navItems: NavItem[] = [
   },
   {
     href: "/produtos",
+    secao: "Cadastros",
     label: "Produtos",
     roles: ["admin"],
     icon: (
@@ -93,6 +96,7 @@ const navItems: NavItem[] = [
   },
   {
     href: "/montagens",
+    secao: "Operação",
     label: "Serviços",
     roles: ["admin", "financeiro", "montador"],
     icon: (
@@ -103,6 +107,7 @@ const navItems: NavItem[] = [
   },
   {
     href: "/calculadora",
+    secao: "Comercial",
     label: "Calculadora",
     roles: ["admin", "vendedor"],
     icon: (
@@ -124,10 +129,18 @@ const navItems: NavItem[] = [
   },
 ];
 
-export function Sidebar({ profile, nomeEmpresa, contas, slugAtivo }: SidebarProps) {
+/** Primeira letra visível (avatar da conta e do usuário). */
+function inicial(texto: string): string {
+  return (texto.trim().charAt(0) || "?").toLocaleUpperCase("pt-BR");
+}
+
+/**
+ * Barra lateral recolhível (computador) / gaveta (celular). O estado visual vem só de atributos
+ * na raiz do shell (`data-collapsed`, `data-menu-open`), ligados por SidebarToggle e MenuMobile.
+ */
+export function Sidebar({ profile, nomeEmpresa, contas, slugAtivo, initialCollapsed }: SidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const [open, setOpen] = useState(false);
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [isNavPending, startNavTransition] = useTransition();
 
@@ -143,19 +156,6 @@ export function Sidebar({ profile, nomeEmpresa, contas, slugAtivo }: SidebarProp
     setPendingHref(null);
   }, [pathname]);
 
-  useEffect(() => {
-    setOpen(false);
-  }, [pathname]);
-
-  useEffect(() => {
-    if (!open) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setOpen(false);
-    }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open]);
-
   async function handleLogout() {
     const supabase = createClient();
     await supabase.auth.signOut();
@@ -163,123 +163,112 @@ export function Sidebar({ profile, nomeEmpresa, contas, slugAtivo }: SidebarProp
     router.refresh();
   }
 
+  const visiveis = navItems.filter(
+    (item) =>
+      !item.roles ||
+      item.roles.includes(profile.role) ||
+      (ehSuperadmin(profile.role) && item.roles.includes("admin"))
+  );
+  const secoes: { nome: string; itens: NavItem[] }[] = [];
+  for (const item of visiveis) {
+    if (!item.secao) continue;
+    const secao = secoes.find((s) => s.nome === item.secao);
+    if (secao) secao.itens.push(item);
+    else secoes.push({ nome: item.secao, itens: [item] });
+  }
+  const rodape = visiveis.filter((item) => !item.secao);
+
+  function renderItem(item: NavItem) {
+    const isActive = pathname.startsWith(item.href);
+    const isPendingThis = isNavPending && pendingHref === item.href;
+    return (
+      <button
+        key={item.href}
+        type="button"
+        // Rotas do dashboard são force-dynamic — navega no clique;
+        // useTransition + loading.tsx dão o feedback visual.
+        onClick={() => navegar(item.href)}
+        disabled={isNavPending}
+        aria-current={isActive ? "page" : undefined}
+        data-pending={isPendingThis ? "" : undefined}
+        title={item.label}
+        className={styles.navLink}
+      >
+        <span className={styles.navTile}>
+          {isPendingThis ? <Spinner className="h-5 w-5 shrink-0" /> : item.icon}
+        </span>
+        <span className={styles.navLabel}>{item.label}</span>
+      </button>
+    );
+  }
+
   return (
     <>
-      {/* Topbar mobile */}
-      <div className="flex h-14 shrink-0 items-center gap-3 border-b border-gray-200 bg-white px-4 lg:hidden">
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          aria-label="Abrir menu"
-          className="-ml-2 inline-flex h-10 w-10 items-center justify-center rounded-lg text-gray-700 hover:bg-gray-100"
-        >
-          <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-          </svg>
-        </button>
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <Image src="/logo.png" alt="Modular" width={32} height={32} className="h-8 w-8 shrink-0 object-contain" />
-          <span className="shrink-0 font-mono text-sm font-bold uppercase text-gray-900">{slugAtivo}</span>
-          <span className="truncate text-xs text-gray-500" title={nomeEmpresa}>{nomeEmpresa}</span>
-        </div>
+      {/* Barra superior (só no celular) */}
+      <div className={styles.topbar}>
+        <MenuMobile shellId={SHELL_ID} sidebarId={SIDEBAR_ID} />
+        {/* Só o logo, centralizado na barra (o recorte tira a borda transparente do PNG). */}
+        <span className={styles.topbarBrand} title={nomeEmpresa}>
+          <span className={styles.logoCrop}>
+            <Image src="/logo.png" alt="Modular" width={84} height={84} className={styles.mark} />
+          </span>
+        </span>
       </div>
 
-      {/* Overlay mobile */}
-      {open && (
-        <div
-          className="fixed inset-0 z-30 bg-black/50 lg:hidden"
-          onClick={() => setOpen(false)}
-          aria-hidden="true"
-        />
-      )}
-
-      {/* Sidebar (drawer mobile / static desktop) */}
-      <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-primary-900 text-white transition-transform duration-200 lg:static lg:translate-x-0 ${
-          open ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
-        }`}
-      >
-        <div className="flex h-16 shrink-0 items-center justify-between border-b border-primary-800 px-5">
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            <Image src="/logo.png" alt="Modular" width={40} height={40} priority className="h-10 w-10 shrink-0 object-contain" />
-            <div className="min-w-0">
-              <span className="block font-mono text-base font-bold uppercase leading-tight tracking-wide">
-                {slugAtivo}
-              </span>
-              <span className="block truncate text-[11px] leading-tight text-primary-300" title={nomeEmpresa}>
-                {nomeEmpresa}
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setOpen(false)}
-            aria-label="Fechar menu"
-            className="-mr-2 inline-flex h-10 w-10 items-center justify-center rounded-lg text-primary-200 hover:bg-primary-800 hover:text-white lg:hidden"
-          >
-            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
+      <aside id={SIDEBAR_ID} className={styles.sidebar} aria-label="Menu lateral">
+        {/* Marca: só o logo, centralizado. No computador é o botão de recolher; na gaveta, só imagem. */}
+        <div className={styles.brandRow}>
+          <span className={styles.brandMarkStatic} aria-hidden="true">
+            <span className={styles.logoCrop}>
+              <Image src="/logo.png" alt="" width={84} height={84} className={styles.mark} />
+            </span>
+          </span>
+          <SidebarToggle shellId={SHELL_ID} sidebarId={SIDEBAR_ID} initialCollapsed={initialCollapsed} />
         </div>
 
-        <nav className="flex-1 space-y-1 overflow-y-auto p-3">
-          {navItems
-            .filter(
-              (item) =>
-                !item.roles ||
-                item.roles.includes(profile.role) ||
-                (ehSuperadmin(profile.role) && item.roles.includes("admin"))
-            )
-            .map((item) => {
-            const isActive =
-              item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-            const isPendingThis = isNavPending && pendingHref === item.href;
-            return (
-              <button
-                key={item.href}
-                type="button"
-                // Rotas do dashboard são force-dynamic — navega no clique;
-                // useTransition + loading.tsx dão o feedback visual.
-                onClick={() => navegar(item.href)}
-                disabled={isNavPending}
-                aria-current={isActive ? "page" : undefined}
-                className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors disabled:pointer-events-none ${
-                  isActive
-                    ? "bg-primary-700 text-white"
-                    : "text-primary-200 hover:bg-primary-800 hover:text-white"
-                } ${isPendingThis ? "opacity-70" : ""}`}
-              >
-                {isPendingThis ? (
-                  <Spinner className="h-5 w-5 shrink-0" />
-                ) : (
-                  item.icon
-                )}
-                {item.label}
-              </button>
-            );
-          })}
+        <section className={styles.organization} aria-label="Conta ativa">
+          <span className={styles.orgName} title={nomeEmpresa}>
+            {slugAtivo.toUpperCase()}
+          </span>
+          {/* Entregador não troca de conta: Entregas e Pedidos já mostram KCM + SA juntas. */}
+          {contas.length > 1 && profile.role !== "entregador" && (
+            <div className={styles.switcher}>
+              <SeletorConta contas={contas} slugAtivo={slugAtivo} />
+            </div>
+          )}
+        </section>
+
+        <nav className={styles.nav} aria-label="Principal">
+          {secoes.map((secao) => (
+            <div key={secao.nome} className={styles.navSection}>
+              <p className={styles.navSectionLabel}>{secao.nome}</p>
+              <ul>
+                {secao.itens.map((item) => (
+                  <li key={item.href}>{renderItem(item)}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </nav>
 
-        <div className="shrink-0 border-t border-primary-800 p-3">
-          <SeletorConta contas={contas} slugAtivo={slugAtivo} />
-          <div className="mb-2 flex items-center gap-3 rounded-lg px-3 py-2">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-700 text-sm font-bold">
-              {profile.nome.charAt(0).toUpperCase()}
-            </div>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium text-white">{profile.nome}</p>
-              <p className="text-xs capitalize text-primary-300">{profile.role}</p>
-            </div>
+        {rodape.length > 0 && (
+          <nav className={styles.navFooter} aria-label="Configurações">
+            {rodape.map(renderItem)}
+          </nav>
+        )}
+
+        <div className={styles.userArea}>
+          <span className={styles.userAvatar} aria-hidden="true" title={profile.nome}>
+            {inicial(profile.nome)}
+          </span>
+          <div className={styles.userText}>
+            <p className={styles.userName} title={profile.nome}>{profile.nome}</p>
+            <p className={styles.userRole}>{profile.role}</p>
           </div>
-          <button
-            onClick={handleLogout}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-primary-200 transition-colors hover:bg-primary-800 hover:text-white"
-          >
-            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <button type="button" onClick={handleLogout} className={styles.logoutButton} title="Sair" aria-label="Sair">
+            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
             </svg>
-            Sair
           </button>
         </div>
       </aside>

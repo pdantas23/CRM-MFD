@@ -60,14 +60,11 @@ export async function getContaAtiva(): Promise<ContaAtiva> {
  *   contas da mesma empresa").
  */
 export async function contasDoUsuario(userId: string): Promise<Account[]> {
-  const ativas = await listarContasAtivas();
-
-  const supabase = createAdminClient();
-  const { data } = await supabase
-    .from("profiles")
-    .select("conta_id")
-    .eq("id", userId)
-    .maybeSingle();
+  // As duas consultas são independentes: em paralelo.
+  const [ativas, { data }] = await Promise.all([
+    listarContasAtivas(),
+    createAdminClient().from("profiles").select("conta_id").eq("id", userId).maybeSingle(),
+  ]);
 
   const contaId = (data as { conta_id: string | null } | null)?.conta_id ?? null;
   if (contaId) {

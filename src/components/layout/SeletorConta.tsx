@@ -27,30 +27,26 @@ export function SeletorConta({ contas, slugAtivo }: SeletorContaProps) {
   const ativa = contas.find((c) => c.slug === slugAtivo);
 
   return (
-    <div className="relative mb-2">
+    <div className="relative">
       <button
         type="button"
         onClick={() => setAberto((v) => !v)}
-        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-primary-100 transition-colors hover:bg-primary-800"
+        aria-expanded={aberto}
+        className="flex h-9 w-full items-center gap-2 rounded-lg px-2 text-[13px] text-white/75 transition-colors hover:bg-white/[0.06] hover:text-white"
       >
         <span
-          className="h-4 w-4 shrink-0 rounded-full border border-white/30"
+          className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/30"
           style={{ backgroundColor: ativa?.themeColor }}
           aria-hidden="true"
         />
-        <span className="min-w-0 flex-1 truncate text-left">
-          {ativa?.nomeEmpresa ?? ativa?.slug ?? "Conta"}
-          {ativa?.nomeEmpresa && (
-            <span className="ml-1 font-mono text-xs uppercase text-primary-300">({ativa.slug})</span>
-          )}
-        </span>
-        <svg className="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <span className="min-w-0 flex-1 truncate text-left">Trocar conta</span>
+        <svg className="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 9l4-4 4 4m0 6l-4 4-4-4" />
         </svg>
       </button>
 
       {aberto && (
-        <div className="absolute bottom-full left-0 z-50 mb-1 w-full overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg">
+        <div className="absolute left-0 top-full z-50 mt-1 w-full overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg">
           {contas.map((conta) => (
             <form key={conta.id} action={selecionarConta.bind(null, conta.slug)}>
               <button

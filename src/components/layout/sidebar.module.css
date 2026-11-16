@@ -1,0 +1,571 @@
+/*
+ * Shell do dashboard: barra lateral recolhível + conteúdo.
+ *
+ * Cores derivadas da escala primária da conta (--color-primary-*, injetada pelo layout), então
+ * cada conta mantém a sua cor.
+ *
+ * GEOMETRIA (vale aberta e recolhida, por isso nada "pula" na animação):
+ *   barra recolhida = 68px = 8 (padding da barra) + 8 (padding da linha) + 36 (alvo) + 8 + 8
+ *   todo alvo (logo, avatar da conta, ícone de item, avatar do usuário, sair) tem 36x36 e começa
+ *   a 16px da borda esquerda da barra; ícones de 20px dentro dele. Recolhida, a barra só fica mais
+ *   estreita e os rótulos somem com fade.
+ */
+
+.app {
+  --side-open: 200px;
+  --side-closed: 68px;
+  --target: 36px;
+  --icon: 20px;
+  --radius: 10px;
+  --radius-sm: 8px;
+  --side-bg: color-mix(in srgb, rgb(var(--color-primary-900)) 45%, #050a14);
+  --side-bg-2: color-mix(in srgb, rgb(var(--color-primary-900)) 70%, #050a14);
+  --side-ink: #e8eefc;
+  --side-mute: color-mix(in srgb, rgb(var(--color-primary-200)) 70%, #9fb0d4);
+  --side-line: rgb(255 255 255 / 0.08);
+  --side-hover: rgb(255 255 255 / 0.06);
+  --side-tile: rgb(255 255 255 / 0.07);
+  --accent: rgb(var(--color-primary-500));
+  --side-active: rgb(var(--color-primary-500) / 0.2);
+  --focus: rgb(var(--color-primary-400));
+
+  height: 100dvh;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: var(--side-open) minmax(0, 1fr);
+  grid-template-areas: "side content";
+  transition: grid-template-columns 200ms ease;
+}
+
+.skipLink {
+  position: absolute;
+  left: -9999px;
+  top: 0.5rem;
+  z-index: 60;
+  padding: 0.6rem 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.skipLink:focus {
+  left: 0.5rem;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* O conteúdo rola por dentro (como antes): telas com sticky/overlay continuam iguais. */
+.content {
+  grid-area: content;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.content:focus {
+  outline: none;
+}
+
+/* ---------- Barra lateral ---------- */
+
+.sidebar {
+  grid-area: side;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 8px 10px;
+  overflow: hidden;
+  background: linear-gradient(180deg, var(--side-bg) 0%, var(--side-bg-2) 100%);
+  color: var(--side-ink);
+  box-shadow: inset -1px 0 0 var(--side-line);
+}
+
+.orgName,
+.navSectionLabel,
+.navLabel,
+.userText {
+  white-space: nowrap;
+  transition: opacity 150ms ease, max-height 200ms ease, margin 200ms ease;
+}
+
+.brandRow,
+.organization,
+.navFooter,
+.userArea {
+  flex: none;
+}
+
+/* Marca */
+
+.brandRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 8px;
+  margin-bottom: 12px;
+}
+
+.brandMarkStatic,
+.logoButton {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 72px;
+  height: 48px;
+  transition: width 200ms ease, height 200ms ease;
+}
+
+.logoButton {
+  display: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--side-ink);
+  cursor: pointer;
+  transition: background-color 150ms ease, width 200ms ease, height 200ms ease;
+}
+
+/* O logo.png é 500x500 com muita borda transparente (desenho em x 62-444, y 96-320). O recorte
+   mostra só o desenho: 64px de largura com a barra aberta; recolhida, escala para a metade
+   (regra no @media), dentro do alvo de 36px. */
+.logoCrop {
+  /* Centrado por posição absoluta: recolhido, o recorte (64px) é maior que o alvo (36px) e o
+     grid o alinharia à esquerda, empurrando o logo para fora do centro. */
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 64px;
+  height: 38px;
+  overflow: hidden;
+  transition: transform 200ms ease, opacity 150ms ease;
+}
+
+.mark {
+  position: absolute;
+  left: -10px;
+  top: -16px;
+  width: 84px;
+  height: 84px;
+  max-width: none;
+}
+
+.toggleIcon {
+  transition: opacity 150ms ease;
+}
+
+.toggleIcon {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: var(--icon);
+  height: var(--icon);
+  opacity: 0;
+}
+
+.logoButton:hover,
+.logoButton:focus-visible {
+  background: var(--side-hover);
+}
+
+.logoButton:hover .logoMark,
+.logoButton:focus-visible .logoMark {
+  opacity: 0;
+}
+
+.logoButton:hover .toggleIcon,
+.logoButton:focus-visible .toggleIcon {
+  opacity: 1;
+}
+
+/* Conta ativa */
+
+.organization {
+  display: grid;
+  margin-bottom: 4px;
+  padding: 8px 7px;
+  border: 1px solid var(--side-line);
+  border-radius: var(--radius);
+  background: var(--side-tile);
+  transition: background-color 200ms ease, border-color 200ms ease;
+}
+
+.userAvatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin: 2px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+/* Sigla da conta (KCM, SA). Fica visível também com a barra recolhida, no lugar do cartão. */
+.orgName {
+  min-width: 0;
+  overflow: hidden;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.switcher {
+  padding-top: 2px;
+}
+
+/* Navegação */
+
+.nav {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-right: -8px; /* barra de rolagem na borda, sem tirar largura dos itens */
+  padding-right: 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.18) transparent;
+}
+
+.navFooter {
+  display: grid;
+  margin-top: 8px;
+}
+
+.navSection ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.navSectionLabel {
+  max-height: 1rem;
+  margin: 12px 0 4px;
+  padding: 0 8px;
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1rem;
+  text-transform: uppercase;
+  color: var(--side-mute);
+  opacity: 0.8;
+}
+
+.navLink {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 40px;
+  padding: 0 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--side-mute);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, width 200ms ease, margin 200ms ease, padding 200ms ease;
+}
+
+.navLink:hover {
+  background: var(--side-hover);
+  color: var(--side-ink);
+}
+
+.navLink:disabled {
+  pointer-events: none;
+}
+
+.navLink[data-pending] {
+  opacity: 0.7;
+}
+
+.navLink[aria-current="page"] {
+  background: var(--side-active);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.navTile {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--target);
+  height: var(--target);
+}
+
+.navLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Usuário */
+
+.userArea {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px 8px 0;
+  border-top: 1px solid var(--side-line);
+}
+
+.userAvatar {
+  background: rgb(255 255 255 / 0.14);
+}
+
+.userText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.userName,
+.userRole {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.userName {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--side-ink);
+}
+
+.userRole {
+  font-size: 12px;
+  text-transform: capitalize;
+  color: var(--side-mute);
+}
+
+.logoutButton {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--target);
+  height: var(--target);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--side-mute);
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.logoutButton:hover {
+  background: var(--side-hover);
+  color: var(--side-ink);
+}
+
+:where(.navLink, .logoutButton, .logoButton, .menuButton, .skipLink, .switcher button):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---------- Barra superior (só no celular) ---------- */
+
+.topbar {
+  display: none;
+}
+
+.topbarBrand {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 64px;
+  height: 38px;
+  transform: translate(-50%, -50%);
+}
+
+.menuButton {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 1px solid var(--side-line);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--side-ink);
+  cursor: pointer;
+}
+
+.scrim {
+  display: none;
+}
+
+/* ---------- Computador: logo vira o botão; barra recolhível ---------- */
+
+@media (min-width: 768px) {
+  .brandMarkStatic {
+    display: none;
+  }
+
+  .logoButton {
+    display: grid;
+  }
+
+  .app[data-collapsed] {
+    grid-template-columns: var(--side-closed) minmax(0, 1fr);
+  }
+
+  .app[data-collapsed] .logoButton {
+    width: var(--target);
+    height: var(--target);
+  }
+
+  .app[data-collapsed] .logoCrop {
+    transform: translate(-50%, -50%) scale(0.5);
+  }
+
+  .app[data-collapsed] .navSectionLabel,
+  .app[data-collapsed] .navLabel,
+  .app[data-collapsed] .userText {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Rótulos de seção colapsam a altura: espaço igual entre os ícones. */
+  .app[data-collapsed] .navSectionLabel {
+    max-height: 0;
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+
+  /* Item recolhido: quadrado de 40px centrado no ícone (ícone continua a 16px da borda). */
+  .app[data-collapsed] .navLink {
+    width: 40px;
+    margin-left: 6px;
+    padding: 0 2px;
+    gap: 0;
+  }
+
+  .app[data-collapsed] .organization {
+    gap: 0;
+    border-color: transparent;
+    background: transparent;
+  }
+
+  .app[data-collapsed] .switcher {
+    display: none;
+  }
+
+  .app[data-collapsed] .userArea {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .app[data-collapsed] .userText,
+  .app[data-collapsed] .logoutButton {
+    display: none;
+  }
+}
+
+/* ---------- Celular: barra superior + gaveta (ignora o recolhido) ---------- */
+
+@media (max-width: 767.98px) {
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      "top"
+      "content";
+    transition: none;
+  }
+
+  .topbar {
+    position: relative;
+    grid-area: top;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.6rem 1rem;
+    background: var(--side-bg);
+    color: var(--side-ink);
+    border-bottom: 1px solid var(--side-line);
+  }
+
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 50;
+    width: min(18rem, 86vw);
+    height: 100dvh;
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform 220ms ease, visibility 0s linear 220ms;
+    box-shadow: 0 0 40px rgb(0 0 0 / 0.35);
+  }
+
+  .app[data-menu-open] .sidebar {
+    transform: translateX(0);
+    visibility: visible;
+    transition: transform 220ms ease;
+  }
+
+  .scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 45;
+    padding: 0;
+    border: 0;
+    background: rgb(5 10 20 / 0.55);
+    cursor: pointer;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app,
+  .logoCrop,
+  .brandMarkStatic,
+  .orgName,
+  .navSectionLabel,
+  .navLabel,
+  .userText,
+  .logoButton,
+  .logoMark,
+  .toggleIcon,
+  .organization,
+  .navLink,
+  .logoutButton,
+  .sidebar,
+  .app[data-menu-open] .sidebar {
+    transition: none;
+  }
+}
