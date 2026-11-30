@@ -152,6 +152,25 @@ async function carregarEspelho(contaId: string): Promise<EspelhoRow[]> {
   return linhas;
 }
 
+/** Chaves "conta:id_vhsys" dos produtos na lixeira do VHSYS (paginado). */
+async function carregarApagados(contaIds: string[]): Promise<Set<string>> {
+  const admin = createAdminClient();
+  const chaves = new Set<string>();
+  for (let de = 0; ; de += 1000) {
+    const { data, error } = await admin
+      .from("vhsys_produtos")
+      .select("conta_id, id_vhsys")
+      .in("conta_id", contaIds)
+      .eq("lixeira", true)
+      .order("id_vhsys")
+      .range(de, de + 999);
+    if (error) throw new Error(`vhsys_produtos (lixeira): ${error.message}`);
+    for (const a of (data ?? []) as { conta_id: string; id_vhsys: number }[]) chaves.add(`${a.conta_id}:${a.id_vhsys}`);
+    if (!data || data.length < 1000) break;
+  }
+  return chaves;
+}
+
 /**
  * Fornecedores de uma conta, ordenados por nome: os do CADASTRO do VHSYS
  * (vhsys_clientes com tipo_cadastro "Fornecedor" ou "Ambos" — no VHSYS
@@ -208,12 +227,17 @@ export async function carregarProdutos(contas: Account[]): Promise<{
   const contaIds = contas.map((c) => c.id);
   const slugPorId = new Map(contas.map((c) => [c.id, c.slug]));
 
-  const [configs, registrosRes, espelhos] = await Promise.all([
+  const [configs, registrosRes, espelhos, apagadosRes] = await Promise.all([
     carregarConfigs(contaIds),
     admin.from("precificacao_produtos").select("*").in("conta_id", contaIds),
     Promise.all(contaIds.map(carregarEspelho)),
+    // Produtos na lixeira do VHSYS: a precificação deles sai da lista. (Um
+    // registro sem espelho NÃO é apagado: pode ser produto recém-criado que a
+    // sync ainda não trouxe.)
+    carregarApagados(contaIds),
   ]);
   if (registrosRes.error) throw new Error(`precificacao_produtos: ${registrosRes.error.message}`);
+  const apagados = apagadosRes;
 
   const espelhoPorChave = new Map<string, EspelhoRow>();
   for (const e of espelhos.flat()) espelhoPorChave.set(`${e.conta_id}:${e.id_vhsys}`, e);
@@ -223,6 +247,7 @@ export async function carregarProdutos(contas: Account[]): Promise<{
 
   for (const r of (registrosRes.data ?? []) as RegistroRow[]) {
     const chaveVhsys = r.id_vhsys !== null ? `${r.conta_id}:${r.id_vhsys}` : null;
+    if (chaveVhsys && apagados.has(chaveVhsys)) continue; // produto excluído no VHSYS
     if (chaveVhsys) comRegistro.add(chaveVhsys);
     const esp = chaveVhsys ? espelhoPorChave.get(chaveVhsys) : undefined;
     linhas.push({
