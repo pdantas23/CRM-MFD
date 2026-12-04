@@ -37,7 +37,14 @@ interface Compra {
   unidade: string;
 }
 
-const unidade = (u: unknown) => String(u ?? "").trim().toUpperCase();
+// Normaliza grafias da mesma unidade: "M²", "m2" e "M 2" viram "M2"; "M³" vira "M3".
+const unidade = (u: unknown) =>
+  String(u ?? "")
+    .trim()
+    .toUpperCase()
+    .replace(/²/g, "2")
+    .replace(/³/g, "3")
+    .replace(/\s+/g, "");
 const dataBR = (iso: string) => iso.split("-").reverse().join("/");
 
 export async function sincronizarComprasNotas(conta: { id: string; tokens: VhsysTokens }): Promise<string> {
