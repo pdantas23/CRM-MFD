@@ -27,6 +27,7 @@ import {
   marcarEntregaEntregue,
   desmarcarEntregaEntregue,
   moverEntrega,
+  excluirEntrega,
 } from "@/lib/entregas/acoes";
 import { hojeISOSaoPaulo } from "@/lib/entregas/hoje";
 import type { FiltrosCrm } from "@/lib/crm/filtros";
@@ -123,10 +124,22 @@ function LinhaEntrega({
   const [pending, startTransition] = useTransition();
   const [remarcando, setRemarcando] = useState(false);
   const [acoesAbertas, setAcoesAbertas] = useState(false);
+  const [confirmandoExclusao, setConfirmandoExclusao] = useState(false);
 
   function fecharAcoes() {
     setAcoesAbertas(false);
     setRemarcando(false);
+    setConfirmandoExclusao(false);
+  }
+
+  function excluir() {
+    onAviso(null);
+    startTransition(async () => {
+      const res = await excluirEntrega(entrega.id);
+      if (!res.ok) onAviso(res.erro ?? "Não foi possível excluir a entrega.");
+      fecharAcoes();
+      router.refresh();
+    });
   }
   const [novaData, setNovaData] = useState(entrega.data);
   const [novoPeriodo, setNovoPeriodo] = useState<Periodo>(entrega.periodo);
@@ -201,12 +214,27 @@ function LinhaEntrega({
 
       {acoesAbertas && (
         <Modal
-          titulo={remarcando ? "Remarcar entrega" : "Ações"}
+          titulo={confirmandoExclusao ? "Excluir entrega" : remarcando ? "Remarcar entrega" : "Ações"}
           subtitulo={`${entrega.nome_cliente} · ${formatDate(entrega.data)}`}
           onClose={fecharAcoes}
           tamanho="sm"
         >
-          {remarcando ? (
+          {confirmandoExclusao ? (
+            <div className="space-y-4 text-left">
+              <p className="text-sm text-gray-700">
+                Apaga o cadastro desta entrega, os anexos e os produtos informados. Não pode ser desfeito.
+                {entregue && " A situação do pedido no VHSYS não é alterada."}
+              </p>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setConfirmandoExclusao(false)} disabled={pending} className="btn-secondary">
+                  Voltar
+                </button>
+                <button type="button" onClick={excluir} disabled={pending} className="btn-danger">
+                  {pending ? "Excluindo…" : "Excluir entrega"}
+                </button>
+              </div>
+            </div>
+          ) : remarcando ? (
             <div className="space-y-4 text-left">
               <div className="grid grid-cols-2 gap-3">
                 <label className="block text-sm font-medium text-gray-700">
@@ -281,6 +309,13 @@ function LinhaEntrega({
                 descricao="Alterar os dados da entrega"
                 icone="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
                 onClick={() => router.push(`/entregas/${entrega.id}/editar`)}
+              />
+              <OpcaoAcao
+                titulo="Excluir"
+                descricao="Apagar o cadastro desta entrega"
+                icone="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                cor="text-red-600 bg-red-50"
+                onClick={() => setConfirmandoExclusao(true)}
               />
             </ul>
           )}

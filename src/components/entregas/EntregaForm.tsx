@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Spinner } from "@/components/ui/Spinner";
 import { Select } from "@/components/ui/Select";
-import { buscarOrcamentoParaEntrega, criarEntregaDeOrcamento } from "@/lib/entregas/acoes";
+import { buscarOrcamentoParaEntrega, criarEntregaDeOrcamento, saldoItensOrcamento } from "@/lib/entregas/acoes";
+import type { SaldoItem } from "@/lib/entregas/saldo-itens";
 import { formatBRL } from "@/lib/format";
 import type { Entrega, EntregaFormData, Periodo, StatusEntrega } from "@/lib/types/database";
 
@@ -52,6 +53,11 @@ interface EntregaFormProps {
   onConcluido?: () => void;
   /** Dentro de um modal: chamado no "Cancelar" (no lugar de voltar a página). */
   onCancelar?: () => void;
+  /**
+   * PREVIEW-ONLY (página /dev): pedido fictício já vinculado, com o saldo dado.
+   * Não chama o servidor e o envio só valida — nada é gravado.
+   */
+  demo?: { numeroOrcamento: number; saldo: SaldoItem[] };
 }
 
 const periodoOptions = [
@@ -98,7 +104,7 @@ function cpfCnpjDigits(value: string): number {
   return value.replace(/\D/g, "").length;
 }
 
-export function EntregaForm({ entrega, mode, prefill, onConcluido, onCancelar }: EntregaFormProps) {
+export function EntregaForm({ entrega, mode, prefill, onConcluido, onCancelar, demo }: EntregaFormProps) {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const [isCanceling, startCancelTransition] = useTransition();
@@ -106,7 +112,7 @@ export function EntregaForm({ entrega, mode, prefill, onConcluido, onCancelar }:
   const [form, setForm] = useState<EntregaFormData>({
     data: entrega?.data ?? getTodayISO(),
     periodo: entrega?.periodo ?? "manha",
-    status: entrega?.status ?? "entrega_final",
+    status: entrega?.status ?? (demo ? "entrega_parcial" : "entrega_final"),
     nome_cliente: entrega?.nome_cliente ?? prefill?.nome_cliente ?? "",
     cpf_cnpj: formatCpfCnpj(entrega?.cpf_cnpj ?? prefill?.cpf_cnpj ?? ""),
     numero_orcamento: entrega?.numero_orcamento ?? prefill?.numero_orcamento ?? "",
@@ -131,7 +137,9 @@ export function EntregaForm({ entrega, mode, prefill, onConcluido, onCancelar }:
 
   // Vínculo obrigatório com ORÇAMENTO (fluxo "puxar de um orçamento"), só no
   // create. O orçamento precisa já ter virado pedido (pedido_emitido).
-  const [orcamentoVinc, setOrcamentoVinc] = useState<{ numero: number } | null>(null);
+  const [orcamentoVinc, setOrcamentoVinc] = useState<{ numero: number } | null>(
+    demo ? { numero: demo.numeroOrcamento } : null
+  );
   const [termoOrc, setTermoOrc] = useState("");
   const [buscandoOrc, setBuscandoOrc] = useState(false);
   const [avisoOrc, setAvisoOrc] = useState<
@@ -139,6 +147,38 @@ export function EntregaForm({ entrega, mode, prefill, onConcluido, onCancelar }:
   >(null);
   const [itensOrc, setItensOrc] = useState<ItemPreview[] | null>(null);
   const [carregandoItens, setCarregandoItens] = useState(false);
+
+  // Entrega PARCIAL: saldo por produto do pedido e quanto sai nesta entrega.
+  const ehParcial = mode === "create" && form.status === "entrega_parcial";
+  const [saldo, setSaldo] = useState<SaldoItem[] | null>(null);
+  const [carregandoSaldo, setCarregandoSaldo] = useState(false);
+  const [erroSaldo, setErroSaldo] = useState<string | null>(null);
+  const [qtdSaida, setQtdSaida] = useState<Record<number, string>>({});
+  const numeroVinc = orcamentoVinc?.numero ?? null;
+
+  useEffect(() => {
+    setSaldo(null);
+    setErroSaldo(null);
+    setQtdSaida({});
+    if (!ehParcial || numeroVinc === null) return;
+    if (demo) {
+      setSaldo(demo.saldo);
+      return;
+    }
+    let ativo = true;
+    setCarregandoSaldo(true);
+    saldoItensOrcamento(numeroVinc, prefill?.conta_id)
+      .then((res) => {
+        if (!ativo) return;
+        if (res.ok) setSaldo(res.itens);
+        else setErroSaldo(res.erro);
+      })
+      .catch(() => ativo && setErroSaldo("Não foi possível carregar os produtos do pedido."))
+      .finally(() => ativo && setCarregandoSaldo(false));
+    return () => {
+      ativo = false;
+    };
+  }, [ehParcial, numeroVinc, prefill?.conta_id, demo]);
 
   function carregarItensOrcamento(idVhsys: number) {
     setCarregandoItens(true);
@@ -301,6 +341,47 @@ export function EntregaForm({ entrega, mode, prefill, onConcluido, onCancelar }:
           return;
         }
 
+        // Entrega parcial: quais produtos saem e quanto (o servidor confere de novo).
+        let itensSaida: { id_ped_produto: number; qtde: number }[] | undefined;
+        if (form.status === "entrega_parcial") {
+          if (!saldo) {
+            setError("Aguarde carregar os produtos do pedido para informar o que sai nesta entrega.");
+            setLoading(false);
+            return;
+          }
+          itensSaida = [];
+          for (const item of saldo) {
+            const qtde = Number((qtdSaida[item.id_ped_produto] ?? "").replace(",", "."));
+            if (!qtde) continue;
+            if (!Number.isFinite(qtde) || qtde < 0) {
+              setError(`Quantidade inválida para ${item.descricao}.`);
+              setLoading(false);
+              return;
+            }
+            if (qtde > item.restante) {
+              setError(`${item.descricao}: saem ${qtde}, mas restam só ${item.restante}.`);
+              setLoading(false);
+              return;
+            }
+            itensSaida.push({ id_ped_produto: item.id_ped_produto, qtde });
+          }
+          if (itensSaida.length === 0) {
+            setError("Entrega parcial: informe a quantidade de ao menos um produto que sai nesta entrega.");
+            setLoading(false);
+            return;
+          }
+        }
+
+        if (demo) {
+          setError(
+            itensSaida
+              ? `Prévia: validação ok (${itensSaida.length} produto(s) saindo). Nada foi gravado.`
+              : "Prévia: validação ok. Nada foi gravado."
+          );
+          setLoading(false);
+          return;
+        }
+
         // Server Action valida admin + orçamento emitido, insere a entrega
         // vinculada (orcamento_id) e invalida o cache da lista.
         const res = await criarEntregaDeOrcamento(
@@ -315,7 +396,8 @@ export function EntregaForm({ entrega, mode, prefill, onConcluido, onCancelar }:
             endereco: form.endereco,
           },
           orcamentoVinc.numero,
-          prefill?.conta_id
+          prefill?.conta_id,
+          itensSaida
         );
 
         if (!res.ok) {
@@ -611,6 +693,79 @@ export function EntregaForm({ entrega, mode, prefill, onConcluido, onCancelar }:
           </div>
         </div>
       </div>
+
+      {ehParcial && (
+        <div className="card p-6">
+          <h2 className="mb-1 text-sm font-semibold uppercase tracking-wider text-gray-500">
+            Produtos desta entrega <span className="text-red-500">*</span>
+          </h2>
+          <p className="mb-4 text-xs text-gray-500">
+            Entrega parcial: informe quanto de cada produto do pedido sai agora. &quot;Agendado&quot; é o que já
+            está combinado em outras entregas ainda não confirmadas.
+          </p>
+          {!orcamentoVinc ? (
+            <p className="text-sm text-gray-400">Vincule o orçamento acima para ver os produtos do pedido.</p>
+          ) : carregandoSaldo ? (
+            <div className="flex items-center gap-2 text-sm text-gray-500">
+              <Spinner className="h-4 w-4" /> Carregando produtos do pedido…
+            </div>
+          ) : erroSaldo ? (
+            <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{erroSaldo}</p>
+          ) : !saldo || saldo.length === 0 ? (
+            <p className="text-sm text-gray-400">Nenhum produto encontrado neste pedido.</p>
+          ) : (
+            <div className="-mx-2 overflow-x-auto">
+              <table className="w-full min-w-[560px] text-sm">
+                <thead>
+                  <tr className="border-b text-xs text-gray-400 [&>th]:whitespace-nowrap">
+                    <th className="px-2 pb-2 text-left font-medium">Produto</th>
+                    <th className="px-2 pb-2 text-right font-medium">Pedido</th>
+                    <th className="px-2 pb-2 text-right font-medium">Entregue</th>
+                    <th className="px-2 pb-2 text-right font-medium">Agendado</th>
+                    <th className="px-2 pb-2 text-right font-medium">Restante</th>
+                    <th className="w-28 px-2 pb-2 text-right font-medium">Sai agora</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {saldo.map((item) => {
+                    const esgotado = item.restante <= 0;
+                    return (
+                      <tr key={item.id_ped_produto} className="border-b last:border-0">
+                        <td className="px-2 py-2 text-gray-800">{item.descricao}</td>
+                        <td className="px-2 py-2 text-right text-gray-600">{item.pedido}</td>
+                        <td className="px-2 py-2 text-right text-gray-600">{item.entregue}</td>
+                        <td className={`px-2 py-2 text-right ${item.agendado > 0 ? "font-medium text-amber-700" : "text-gray-600"}`}>
+                          {item.agendado}
+                        </td>
+                        <td className={`px-2 py-2 text-right font-medium ${esgotado ? "text-gray-400" : "text-gray-900"}`}>
+                          {item.restante}
+                        </td>
+                        <td className="px-2 py-1.5 text-right">
+                          {esgotado ? (
+                            <span className="text-xs text-gray-400">{item.agendado > 0 ? "agendado" : "entregue"}</span>
+                          ) : (
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={qtdSaida[item.id_ped_produto] ?? ""}
+                              onChange={(e) =>
+                                setQtdSaida((q) => ({ ...q, [item.id_ped_produto]: e.target.value.replace(/[^0-9.,]/g, "") }))
+                              }
+                              placeholder="0"
+                              aria-label={`Quantidade de ${item.descricao} nesta entrega`}
+                              className="input-base h-8 w-16 px-2 text-right"
+                            />
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="card p-6">
         <h2 className="mb-5 text-sm font-semibold uppercase tracking-wider text-gray-500">

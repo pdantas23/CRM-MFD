@@ -14,6 +14,7 @@ import { cacheInvalidate } from "@/lib/crm/cache";
 import { podeOperarEntregas } from "@/lib/auth/roles";
 import { getContaAtiva } from "@/lib/accounts/contexto";
 import { getContaComTokensPorId } from "@/lib/accounts/repo";
+import { calcularSaldoItens, type SaldoItem } from "@/lib/entregas/saldo-itens";
 import { moverSituacaoPedido } from "@/lib/vhsys/acoes";
 import {
   construirModeloSituacoes,
@@ -143,6 +144,43 @@ export async function buscarOrcamentoParaEntrega(
   };
 }
 
+/** Produto do pedido que sai numa entrega parcial. */
+export interface ItemSaida {
+  id_ped_produto: number;
+  qtde: number;
+}
+
+/**
+ * Produtos do pedido (pelo número do orçamento) com o saldo a entregar: quanto
+ * foi pedido, quanto já saiu nas entregas anteriores e quanto resta.
+ */
+export async function saldoItensOrcamento(
+  numeroOrcamento: number,
+  contaIdOverride?: string
+): Promise<{ ok: true; itens: SaldoItem[] } | { ok: false; erro: string }> {
+  if (!Number.isInteger(numeroOrcamento) || numeroOrcamento <= 0) {
+    return { ok: false, erro: "Número de orçamento inválido." };
+  }
+  const { supabase, erro } = await exigirAdmin();
+  if (erro) return { ok: false, erro };
+  const conta = await contaDoOrcamento(contaIdOverride);
+  if (!conta) return { ok: false, erro: "Conta do pedido não encontrada." };
+  const { data: orcData } = await supabase
+    .from("vhsys_orcamentos")
+    .select("id, id_vhsys")
+    .eq("conta_id", conta.id)
+    .eq("numero", numeroOrcamento)
+    .eq("lixeira", false)
+    .limit(1)
+    .maybeSingle();
+  if (!orcData) return { ok: false, erro: "Orçamento não encontrado com esse número." };
+  try {
+    return { ok: true, itens: await calcularSaldoItens(supabase, conta.id, orcData as { id: string; id_vhsys: number }) };
+  } catch {
+    return { ok: false, erro: "Não foi possível carregar os produtos do pedido no VHSYS." };
+  }
+}
+
 export interface DadosEntrega {
   data: string;
   periodo: Periodo;
@@ -166,7 +204,9 @@ export async function criarEntregaDeOrcamento(
   dados: DadosEntrega,
   numeroOrcamento: number,
   /** Conta dona do pedido (mural multi-conta). Omitido → conta ativa. */
-  contaIdOverride?: string
+  contaIdOverride?: string,
+  /** Entrega PARCIAL: produtos do pedido que saem nela (obrigatório). */
+  itens?: ItemSaida[]
 ): Promise<ResultadoCriar> {
   const { supabase, userId, erro } = await exigirAdmin();
   if (erro) return { ok: false, erro };
@@ -176,14 +216,14 @@ export async function criarEntregaDeOrcamento(
 
   const { data: orcData } = await supabase
     .from("vhsys_orcamentos")
-    .select("id, pedido_emitido")
+    .select("id, id_vhsys, pedido_emitido")
     .eq("conta_id", conta.id)
     .eq("numero", numeroOrcamento)
     .eq("lixeira", false)
     .limit(1)
     .maybeSingle();
   if (!orcData) return { ok: false, erro: "Orçamento não encontrado com esse número." };
-  const orc = orcData as unknown as { id: string; pedido_emitido: boolean | null };
+  const orc = orcData as unknown as { id: string; id_vhsys: number; pedido_emitido: boolean | null };
 
   if (orc.pedido_emitido !== true) {
     return {
@@ -230,6 +270,32 @@ export async function criarEntregaDeOrcamento(
     };
   }
 
+  // Entrega PARCIAL: informa quais produtos saem e quanto, sem passar do saldo.
+  const linhasItens: { id_ped_produto: number; id_produto: number | null; descricao: string; qtde: number }[] = [];
+  if (dados.status === "entrega_parcial") {
+    const pedidos = (itens ?? []).filter((i) => Number(i.qtde) > 0);
+    if (pedidos.length === 0) {
+      return { ok: false, erro: "Entrega parcial: informe a quantidade de ao menos um produto que sai nesta entrega." };
+    }
+    let saldo: SaldoItem[];
+    try {
+      saldo = await calcularSaldoItens(supabase, conta.id, orc);
+    } catch {
+      return { ok: false, erro: "Não foi possível carregar os produtos do pedido no VHSYS para conferir as quantidades." };
+    }
+    const porId = new Map(saldo.map((s) => [s.id_ped_produto, s]));
+    for (const i of pedidos) {
+      const s = porId.get(Number(i.id_ped_produto));
+      const qtde = Number(i.qtde);
+      if (!s) return { ok: false, erro: "Produto informado não pertence a este pedido." };
+      if (!Number.isFinite(qtde) || qtde <= 0) return { ok: false, erro: `Quantidade inválida para ${s.descricao}.` };
+      if (qtde > s.restante + 1e-9) {
+        return { ok: false, erro: `${s.descricao}: saem ${qtde}, mas restam só ${s.restante} para entregar.` };
+      }
+      linhasItens.push({ id_ped_produto: s.id_ped_produto, id_produto: s.id_produto, descricao: s.descricao, qtde });
+    }
+  }
+
   const { data: nova, error } = await supabase
     .from("entregas")
     .insert({
@@ -249,9 +315,21 @@ export async function criarEntregaDeOrcamento(
     .single();
 
   if (error) return { ok: false, erro: error.message };
+  const entregaId = (nova as { id: string }).id;
+
+  if (linhasItens.length > 0) {
+    const { error: erroItens } = await supabase
+      .from("entrega_itens")
+      .insert(linhasItens.map((l) => ({ ...l, entrega_id: entregaId })));
+    if (erroItens) {
+      // Sem os itens a entrega parcial fica incompleta: desfaz o cadastro.
+      await supabase.from("entregas").delete().eq("id", entregaId);
+      return { ok: false, erro: `Falha ao gravar os produtos da entrega: ${erroItens.message}` };
+    }
+  }
 
   cacheInvalidate("entregas");
-  return { ok: true, entregaId: (nova as { id: string }).id };
+  return { ok: true, entregaId };
 }
 
 type ResultadoVinculo =

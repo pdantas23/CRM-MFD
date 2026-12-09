@@ -16,6 +16,7 @@ import {
   vincularEntregaOrcamento,
   marcarEntregaEntregue,
   desmarcarEntregaEntregue,
+  excluirEntrega,
 } from "@/lib/entregas/acoes";
 import { hojeISOSaoPaulo } from "@/lib/entregas/hoje";
 import type { Entrega, EntregaAnexo } from "@/lib/types/database";
@@ -90,6 +91,23 @@ export function EntregaModal({ entrega, isAdmin, onClose, onChanged, contas, mos
   const [itens, setItens] = useState<ItemExibido[] | null>(null);
   const [carregandoItens, setCarregandoItens] = useState(false);
 
+  // Produtos que saíram NESTA entrega (entrega parcial).
+  const [itensSaida, setItensSaida] = useState<{ id_ped_produto: number; descricao: string; qtde: number }[] | null>(null);
+  useEffect(() => {
+    let ativo = true;
+    createClient()
+      .from("entrega_itens")
+      .select("id_ped_produto, descricao, qtde")
+      .eq("entrega_id", entrega.id)
+      .order("descricao")
+      .then(({ data }) => {
+        if (ativo) setItensSaida(((data ?? []) as { id_ped_produto: number; descricao: string; qtde: number }[]).map((i) => ({ ...i, qtde: Number(i.qtde) })));
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [entrega.id]);
+
   // Vínculo retroativo (entregas sem orçamento resolvido) — só admin.
   const [termoVinc, setTermoVinc] = useState(entrega.numero_orcamento || "");
   const [vinculando, setVinculando] = useState(false);
@@ -116,6 +134,23 @@ export function EntregaModal({ entrega, isAdmin, onClose, onChanged, contas, mos
       // Com pedido vinculado, fica aberto para anexar o comprovante de entrega.
       if (res.ok && entrega.pedido_id) setRecemEntregue(true);
       else onClose();
+    });
+  }
+
+  // Exclusão do cadastro (com confirmação) — só quem opera entregas.
+  const [confirmandoExclusao, setConfirmandoExclusao] = useState(false);
+  const [pendingExcluir, startExcluir] = useTransition();
+  function excluir() {
+    setAvisoBaixa(null);
+    startExcluir(async () => {
+      const res = await excluirEntrega(entrega.id);
+      if (!res.ok) {
+        setAvisoBaixa(res.erro ?? "Não foi possível excluir a entrega.");
+        setConfirmandoExclusao(false);
+        return;
+      }
+      onChanged?.();
+      onClose();
     });
   }
 
@@ -384,6 +419,23 @@ export function EntregaModal({ entrega, isAdmin, onClose, onChanged, contas, mos
             </dl>
           </section>
 
+          {/* ── Produtos desta entrega (parcial) ─────────────────── */}
+          {itensSaida && itensSaida.length > 0 && (
+            <section>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-gray-400">
+                Produtos desta entrega
+              </h3>
+              <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200">
+                {itensSaida.map((i) => (
+                  <li key={i.id_ped_produto} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                    <span className="text-gray-800">{i.descricao}</span>
+                    <span className="shrink-0 font-semibold text-gray-900">{i.qtde}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {/* ── Orçamento atrelado ───────────────────────────────── */}
           <section>
             <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-gray-400">
@@ -618,8 +670,37 @@ export function EntregaModal({ entrega, isAdmin, onClose, onChanged, contas, mos
               {avisoBaixa}
             </p>
           )}
+          {confirmandoExclusao ? (
+            <div className="rounded-lg border border-red-200 bg-red-50 p-3">
+              <p className="text-sm font-medium text-red-800">Excluir esta entrega?</p>
+              <p className="mt-0.5 text-xs text-red-700">
+                Apaga o cadastro, os anexos e os produtos informados. Não pode ser desfeito.
+                {entregue && " A situação do pedido no VHSYS não é alterada."}
+              </p>
+              <div className="mt-3 flex justify-end gap-2">
+                <button type="button" onClick={() => setConfirmandoExclusao(false)} disabled={pendingExcluir} className="btn-secondary">
+                  Cancelar
+                </button>
+                <button type="button" onClick={excluir} disabled={pendingExcluir} className="btn-danger">
+                  {pendingExcluir ? "Excluindo…" : "Excluir entrega"}
+                </button>
+              </div>
+            </div>
+          ) : (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="text-sm text-gray-500">
+            <div className="flex items-center gap-3 text-sm text-gray-500">
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmandoExclusao(true)}
+                  className="inline-flex items-center gap-1.5 text-sm font-medium text-red-600 hover:text-red-700"
+                >
+                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                  </svg>
+                  Excluir
+                </button>
+              )}
               {entregue && entrega.entregue_em && (
                 <span>Entregue em {formatarData(entrega.entregue_em.slice(0, 10))}</span>
               )}
@@ -650,6 +731,7 @@ export function EntregaModal({ entrega, isAdmin, onClose, onChanged, contas, mos
               </button>
             </div>
           </div>
+          )}
         </div>
       </div>
     </div>
