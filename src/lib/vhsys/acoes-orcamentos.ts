@@ -10,6 +10,7 @@ import { vhsysPost, vhsysPut, vhsysDelete, vhsysGet, runComTokensVhsys, type Vhs
 import { parcelasParaEnvio } from "./parcelas";
 import { humanizarErroVhsys } from "./erros";
 import { valorTotalOrcamento, valorTotalDosItens } from "./totais";
+import { corrigirTotaisNoVhsys } from "./corrigir-totais";
 import { exigirAdminOuVendedor } from "./acoes";
 import { cacheInvalidate } from "@/lib/crm/cache";
 import { getContaAtiva } from "@/lib/accounts/contexto";
@@ -325,7 +326,17 @@ export async function criarOrcamento(
         await vhsysPost(`/orcamentos/${idVhsys}/parcelas`, parcelasParaEnvio(parcelas));
       }
 
-      const { data: lista } = await vhsysGet<VhsysOrcamento>(`/orcamentos/${idVhsys}`);
+      let { data: lista } = await vhsysGet<VhsysOrcamento>(`/orcamentos/${idVhsys}`);
+      const totalEsperado = valorTotalDosItens(itens, {
+        frete: payloadFinal.frete_pedido,
+        descontoAbs: payloadFinal.desconto_pedido,
+        descontoPorc: payloadFinal.desconto_pedido_porc,
+      });
+      // Bug do VHSYS (#310/#530): o total do orçamento ignora todo item cujo
+      // total (qtde × unitário) tem mais de 2 casas (ex.: 54,6 × 92,29). Corrige
+      // gravando os totais no cabeçalho do próprio VHSYS (PDF e sync ficam certos).
+      await corrigirTotaisNoVhsys(idVhsys, totalEsperado);
+      ({ data: lista } = await vhsysGet<VhsysOrcamento>(`/orcamentos/${idVhsys}`));
       return { idVhsys, lista };
     });
 
@@ -441,6 +452,10 @@ export async function editarOrcamento(
       if (parcelas && parcelas.length > 0) {
         await vhsysPost(`/orcamentos/${idVhsys}/parcelas`, parcelasParaEnvio(parcelas));
       }
+
+      // Mexer nos itens faz o VHSYS recalcular — e perder de novo itens com total
+      // de 3+ casas (#530). Mesmo conserto da criação.
+      await corrigirTotaisNoVhsys(idVhsys, valorTotalEspelho);
 
       const { data } = await vhsysGet<VhsysOrcamento>(`/orcamentos/${idVhsys}`);
       return data;
