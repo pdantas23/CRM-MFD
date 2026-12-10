@@ -21,6 +21,7 @@ import {
 } from "./FiltrosModal";
 import { LinhaProdutoEditavel } from "./LinhaProdutoEditavel";
 import { ParametrosModal } from "./ParametrosModal";
+import { SimuladorModal } from "./SimuladorModal";
 import { ProdutoModal } from "./ProdutoModal";
 import { enviarProdutoAoVhsys } from "@/lib/produtos/acoes";
 import {
@@ -66,6 +67,7 @@ export function ProdutosView({
   const [precificacao, setPrecificacao] = useState<FiltroPrecificacao | undefined>();
   const [filtros, setFiltros] = useState(false);
   const [parametros, setParametros] = useState(false);
+  const [simulador, setSimulador] = useState(false);
   const [abertoChave, setAbertoChave] = useState<string | null>(null);
   const aberto = abertoChave ? dados.find((l) => l.chave === abertoChave) ?? null : null;
 
@@ -187,6 +189,18 @@ export function ProdutosView({
             Precificação dos produtos das contas, em sincronia com o VHSYS
           </p>
         </div>
+        <div className="flex shrink-0 items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setSimulador(true)}
+          title="Simular preço ou margem, sem salvar"
+          className="inline-flex h-10 items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-50"
+        >
+          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 7h6m-6 4h.01M13 11h.01M9 15h.01M13 15h.01M7 3h10a2 2 0 012 2v14a2 2 0 01-2 2H7a2 2 0 01-2-2V5a2 2 0 012-2z" />
+          </svg>
+          Simulador
+        </button>
         <button
           type="button"
           onClick={() => setParametros(true)}
@@ -199,6 +213,7 @@ export function ProdutosView({
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
           </svg>
         </button>
+        </div>
       </div>
 
       <div className="flex w-full items-center gap-3">
@@ -323,6 +338,8 @@ export function ProdutosView({
           }}
         />
       )}
+
+      {simulador && <SimuladorModal configs={configs} slugs={slugs} onFechar={() => setSimulador(false)} />}
 
       {parametros && (
         <ParametrosModal
