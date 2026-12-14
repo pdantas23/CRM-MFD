@@ -39,6 +39,24 @@ export const COLUNAS_ENVIO =
 
 const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 
+const CAMPOS_FISCAIS = ["icms_produto", "ipi_produto", "pis_produto", "cofins_produto"] as const;
+
+/**
+ * O VHSYS guarda alguns impostos com 4 casas ("0.0000") e depois recusa esse
+ * formato em qualquer PUT do produto, mesmo sem mexer neles. Reenvia o MESMO
+ * valor com 2 casas; se arredondar mudaria o imposto, não toca no campo.
+ */
+function fiscaisNormalizados(p: VhsysProduto | undefined): Partial<Record<(typeof CAMPOS_FISCAIS)[number], string>> {
+  const saida: Partial<Record<(typeof CAMPOS_FISCAIS)[number], string>> = {};
+  for (const campo of CAMPOS_FISCAIS) {
+    const atual = p?.[campo];
+    if (!atual || !/^\d+\.\d{3,}$/.test(String(atual))) continue;
+    const duasCasas = Number(atual).toFixed(2);
+    if (Number(duasCasas) === Number(atual)) saida[campo] = duasCasas;
+  }
+  return saida;
+}
+
 /**
  * Envia custo líquido e venda de um registro ao VHSYS da conta dele e registra
  * o resultado (enviado_vhsys_em / erro_envio).
@@ -96,7 +114,7 @@ export async function enviarRegistro(r: RegistroEnvio, autor: string): Promise<R
       marcar("getAntes", tAntes);
       corpo.obs_produto = obsComPrecificacao(antes[0]?.obs_produto, bloco);
       const tPut = Date.now();
-      await vhsysPut(`/produtos/${r.id_vhsys}`, corpo);
+      await vhsysPut(`/produtos/${r.id_vhsys}`, { ...corpo, ...fiscaisNormalizados(antes[0]) });
       marcar("put", tPut);
       const tGet = Date.now();
       const { data } = await vhsysGet<VhsysProduto>(`/produtos/${r.id_vhsys}`);
