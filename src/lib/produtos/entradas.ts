@@ -154,7 +154,9 @@ export async function sincronizarComprasNotas(conta: { id: string; tokens: Vhsys
     const prod = produtoPor.get(idVhsys);
     if (!prod) continue; // produto excluído / fora do espelho
     const reg = registroPor.get(idVhsys);
-    if (reg?.ultima_compra && reg.ultima_compra > c.data) continue;
+    // ">=": nota vazia segura o cursor e as seguintes são relidas a cada rodada;
+    // a mesma compra não pode reaplicar o custo por cima de uma correção manual.
+    if (reg?.ultima_compra && reg.ultima_compra >= c.data) continue;
 
     const unidadeCadastro = unidade(prod.unidade);
     const mesmaUnidade = !unidadeCadastro || !c.unidade || unidadeCadastro === c.unidade;
