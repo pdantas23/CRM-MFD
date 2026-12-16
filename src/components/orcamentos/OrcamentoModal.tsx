@@ -41,12 +41,14 @@ interface Props {
   mostrarMoverSituacao?: boolean;
   /** Abre o formulário de emissão de pedido (em vez de emitir direto). */
   onEmitir?: (orcamento: OrcamentoRow) => void;
+  /** Situação movida com sucesso (a tela aplica na hora, sem esperar o servidor). */
+  onMovido?: (idVhsys: number, situacaoId: number) => void;
   onClose: () => void;
   /** Modelo de situações de orçamento da conta (colunas/nomes/aprovado). */
   modeloOrc: ModeloOrcamento;
 }
 
-export function OrcamentoModal({ orcamento, situacaoNome, situacoes = [], profile, podeEscrever, mostrarMoverSituacao, onEmitir, onClose, modeloOrc }: Props) {
+export function OrcamentoModal({ orcamento, situacaoNome, situacoes = [], profile, podeEscrever, mostrarMoverSituacao, onEmitir, onMovido, onClose, modeloOrc }: Props) {
   const router = useRouter();
   const [, startTransition] = useTransition();
 
@@ -81,6 +83,7 @@ export function OrcamentoModal({ orcamento, situacaoNome, situacoes = [], profil
         );
         return;
       }
+      onMovido?.(orcamento.id_vhsys, novaSituacaoId);
       router.refresh();
       onClose();
     });

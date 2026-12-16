@@ -3,7 +3,7 @@
 // Substitui o antigo OrcamentosClient (removido), reaproveitando os genéricos de CRM
 // e adicionando a visão Kanban com carregamento agrupado por situação.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BotaoNavegacao } from "@/components/ui/BotaoNavegacao";
 import { formatBRL, formatarData } from "@/lib/format";
@@ -87,6 +87,28 @@ function OrcamentosViewInner({
   const [viewAtual, setViewAtual] = useState<ViewAtual>("lista");
   const [orcamentoAberto, setOrcamentoAberto] = useState<OrcamentoRow | null>(null);
   const [orcamentoEmitir, setOrcamentoEmitir] = useState<OrcamentoRow | null>(null);
+
+  // Situação movida nesta tela (id_vhsys → situação), aplicada na hora: a
+  // página do servidor pode demorar a refletir a mudança. Sai do mapa assim
+  // que os dados do servidor confirmam a nova situação.
+  const [situacaoLocal, setSituacaoLocal] = useState<Record<number, number>>({});
+  const comSituacaoLocal = (o: OrcamentoRow): OrcamentoRow =>
+    o.id_vhsys in situacaoLocal && situacaoLocal[o.id_vhsys] !== o.situacao_id
+      ? { ...o, situacao_id: situacaoLocal[o.id_vhsys] }
+      : o;
+  const orcamentosVisiveis = orcamentos.map(comSituacaoLocal);
+  const orcamentosKanbanVisiveis = orcamentosKanban.map(comSituacaoLocal);
+  useEffect(() => {
+    setSituacaoLocal((atual) => {
+      const servidor = new Map([...orcamentos, ...orcamentosKanban].map((o) => [o.id_vhsys, o.situacao_id]));
+      const resto = Object.fromEntries(
+        Object.entries(atual).filter(([id, sit]) => servidor.get(Number(id)) !== sit)
+      );
+      return Object.keys(resto).length === Object.keys(atual).length ? atual : resto;
+    });
+  }, [orcamentos, orcamentosKanban]);
+  const marcarMovido = (idVhsys: number, situacaoId: number) =>
+    setSituacaoLocal((atual) => ({ ...atual, [idVhsys]: situacaoId }));
 
   // Fecha o detalhe e abre o formulário de emissão de pedido.
   const abrirEmissao = (o: OrcamentoRow) => {
@@ -257,7 +279,7 @@ function OrcamentosViewInner({
         <>
           <EntityTable<OrcamentoRow>
             colunas={colunasCompactas}
-            rows={orcamentos}
+            rows={orcamentosVisiveis}
             getRowKey={(o) => o.id}
             onRowClick={(o) => setOrcamentoAberto(o)}
             emptyMessage="Nenhum orçamento encontrado com estes filtros."
@@ -298,7 +320,7 @@ function OrcamentosViewInner({
       {viewAtual === "kanban" && (
         <KanbanBoard<OrcamentoRow>
           colunas={colunasKanban}
-          itens={orcamentosKanban}
+          itens={orcamentosKanbanVisiveis}
           getColunaId={(o) => o.situacao_id}
           getId={(o) => o.id}
           getValor={(o) => o.valor_total ?? 0}
@@ -320,6 +342,7 @@ function OrcamentosViewInner({
             podeEscrever
               ? async (orc, novaSituacaoId) => {
                   const res = await moverSituacaoOrcamento(orc.id_vhsys, novaSituacaoId);
+                  if (res?.ok) marcarMovido(orc.id_vhsys, novaSituacaoId);
                   // Reconcilia sempre que NÃO houve falha explícita (ok ou
                   // resposta perdida): a escrita pode ter persistido mesmo sem
                   // resposta. Propaga res como está — undefined não reverte.
@@ -348,6 +371,7 @@ function OrcamentosViewInner({
           podeEscrever={podeEscrever}
           mostrarMoverSituacao={viewAtual === "lista"}
           onEmitir={abrirEmissao}
+          onMovido={marcarMovido}
           onClose={() => setOrcamentoAberto(null)}
           modeloOrc={modeloOrc}
         />

@@ -44,3 +44,14 @@ export function ehMontador(role: string | null | undefined): boolean {
 export function podeOperarEntregas(role: string | null | undefined): boolean {
   return ehAdmin(role) || role === "entregador";
 }
+
+/**
+ * Tela inicial de cada papel: montador → Montagens, financeiro → Pedidos,
+ * demais → Entregas. Login e seleção de conta vão direto para ela (passar pela
+ * "/", que só redireciona, gerava erro de cliente no Next).
+ */
+export function telaInicial(role: string | null | undefined): string {
+  if (ehMontador(role)) return "/montagens";
+  if (ehFinanceiro(role)) return "/pedidos";
+  return "/entregas";
+}

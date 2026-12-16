@@ -51,9 +51,21 @@ export default async function OrcamentosPage({
     modelo,
   };
 
-  // Chave de cache inclui rota, conta, filtros, página e escopo (evita vazamento entre usuários/contas).
-  const chaveCache = `orcamentos|${conta.slug}|${escopo.role}|${escopo.vendedorId ?? ""}|${JSON.stringify(filtros)}|p${pagina}`;
-  const chaveCacheKanban = `orcamentos-kanban|${conta.slug}|${escopo.role}|${escopo.vendedorId ?? ""}|${JSON.stringify(filtros)}`;
+  // O cache é em memória POR INSTÂNCIA: a escrita só limpa o da instância que
+  // a fez. A última sincronização dos orçamentos entra na chave para que
+  // qualquer mudança (mover situação, editar, sync) invalide todas as instâncias.
+  const { data: ultimaMudanca } = await supabase
+    .from("vhsys_orcamentos")
+    .select("sincronizado_em")
+    .eq("conta_id", conta.id)
+    .order("sincronizado_em", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const versao = (ultimaMudanca as { sincronizado_em: string | null } | null)?.sincronizado_em ?? "";
+
+  // Chave de cache inclui rota, conta, versão, filtros, página e escopo (evita vazamento entre usuários/contas).
+  const chaveCache = `orcamentos|${conta.slug}|${versao}|${escopo.role}|${escopo.vendedorId ?? ""}|${JSON.stringify(filtros)}|p${pagina}`;
+  const chaveCacheKanban = `orcamentos-kanban|${conta.slug}|${versao}|${escopo.role}|${escopo.vendedorId ?? ""}|${JSON.stringify(filtros)}`;
 
   // Onda lista (count + métricas + situações + vendedores) e onda Kanban em paralelo.
   // Cada uma é cacheada por 30s para navegações rápidas.

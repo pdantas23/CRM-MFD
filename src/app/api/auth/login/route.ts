@@ -4,6 +4,7 @@ import { createClient as createAdmin } from "@supabase/supabase-js";
 import { iniciarRequest, medir, emitirLog } from "@/lib/perf/boot";
 import { contasDoUsuario } from "@/lib/accounts/contexto";
 import { COOKIE_CONTA, COOKIE_CONTA_OPTS } from "@/lib/accounts/contexto";
+import { telaInicial } from "@/lib/auth/roles";
 
 /** Volta ao login com um código de erro legível pelo client (?erro=...). */
 function erroLogin(request: NextRequest, codigo: string) {
@@ -104,7 +105,10 @@ export async function POST(request: NextRequest) {
   const userId = signInResult.data.user?.id;
   const contas = userId ? await contasDoUsuario(userId) : [];
 
-  const destino = contas.length === 1 ? "/" : "/selecionar-conta";
+  // Vai DIRETO à tela do papel (mesma regra da página "/"): passar pela "/"
+  // montava o layout e redirecionava no meio do carregamento, o que gerava
+  // "Application error: a client-side exception" logo após o login.
+  const destino = contas.length === 1 ? telaInicial(role) : "/selecionar-conta";
   const response = NextResponse.redirect(new URL(destino, request.url), {
     status: 303,
   });

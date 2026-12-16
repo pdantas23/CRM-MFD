@@ -4,8 +4,8 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { getSessao, getSessaoComProfile } from "@/lib/auth/sessao";
-import { ehSuperadmin } from "@/lib/auth/roles";
+import { getSessaoComProfile } from "@/lib/auth/sessao";
+import { ehSuperadmin, telaInicial } from "@/lib/auth/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { contasDoUsuario, getContaAtiva, COOKIE_CONTA, COOKIE_CONTA_OPTS } from "./contexto";
 
@@ -14,7 +14,7 @@ import { contasDoUsuario, getContaAtiva, COOKIE_CONTA, COOKIE_CONTA_OPTS } from 
  * realmente tem acesso à conta — nunca confia no slug cru do cliente.
  */
 export async function selecionarConta(slug: string): Promise<void> {
-  const { user } = await getSessao();
+  const { user, profile } = await getSessaoComProfile();
   if (!user) redirect("/login");
 
   const contas = await contasDoUsuario(user.id);
@@ -25,7 +25,7 @@ export async function selecionarConta(slug: string): Promise<void> {
 
   const cookieStore = await cookies();
   cookieStore.set(COOKIE_CONTA, slug, COOKIE_CONTA_OPTS);
-  redirect("/");
+  redirect(telaInicial(profile?.role));
 }
 
 export type ResultadoCor = { ok: true } | { ok: false; erro: string };
