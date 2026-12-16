@@ -440,7 +440,13 @@ export async function editarOrcamento(
         if (!Number.isInteger(id_ped_produto) || id_ped_produto <= 0) {
           throw new Error(`id_ped_produto inválido: ${id_ped_produto}`);
         }
-        await vhsysPut(`/orcamentos/${idVhsys}/produtos/${id_ped_produto}`, item);
+        // O VHSYS guarda IPI/ICMS do item como "0.0000" e recusa o PUT sem eles
+        // (ou com esse formato): manda sempre os dois com 2 casas.
+        await vhsysPut(`/orcamentos/${idVhsys}/produtos/${id_ped_produto}`, {
+          ...item,
+          ipi_produto: (item.ipi_produto ?? 0).toFixed(2),
+          icms_produto: (item.icms_produto ?? 0).toFixed(2),
+        });
       }
 
       // Inserir itens novos
